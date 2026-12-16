@@ -1,0 +1,1576 @@
+/**
+ * BBI Cost Studio R&D — Application Controller
+ */
+
+import { buildPrintableHtml, downloadProductCardJpeg } from './card-exporter.js';
+import { serializeAccessoriesCsv, serializePipesCsv, serializeWeavingCsv } from './csv-parser.js';
+import { snapshotRates, WEAVING_LABOR_TYPES, WEAVING_MOTIFS } from './hpp-engine.js';
+import { getEffectiveRoleMeta, DataStore, ROLE_META } from './storage.js';
+import { SupabaseSync } from './supabase-sync.js';
+import {
+  esc,
+  renderAppShell,
+  renderAuditLogs,
+  renderCostingModule,
+  renderDashboard,
+  renderLogin,
+  renderMasterSettings,
+  renderMaterialsManager,
+  renderProjectDetail,
+  renderProjectsList,
+  renderTasksAndBugs,
+} from './ui-renderers.js';
+
+const SESSION_KEY = 'bbi_cost_studio_session_v1';
+
+const store = new DataStore();
+const supaSync = new SupabaseSync();
+let autoSyncTimer = null;
+
+const state = {
+  currentUser: null,
+  adminUnlocked: false,
+  route: 'dashboard',
+  activeProjectId: null,
+  costingProjectId: null,
+  projectSearch: '',
+  projectStageFilter: 'all',
+  materialTab: 'accessories',
+  materialSearch: '',
+  supaAuthed: Boolean(supaSync.session?.access_token),
+  supaEmail: supaSync.session?.user?.email || '',
+  supaSyncing: false,
+  showSupaSetup: false,
+};
+
+function scheduleAutoSync() {
+  const cfg = store.db?.supabaseConfig;
+  if (!cfg?.enabled || !cfg?.autoSync || !supaSync.session?.access_token) return;
+  clearTimeout(autoSyncTimer);
+  autoSyncTimer = setTimeout(async () => {
+    try {
+      state.supaSyncing = true;
+      await supaSync.pushAll(store);
+      state.supaSyncing = false;
+      render();
+    } catch (err) {
+      state.supaSyncing = false;
+      console.warn('Auto-sync Supabase gagal:', err.message);
+    }
+  }, 1500);
+}
+
+function showToast(message, type = 'info') {
+  const root = document.getElementById('toast-root');
+  if (!root) return;
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = message;
+  root.appendChild(el);
+  setTimeout(() => {
+    el.remove();
+  }, 3400);
+}
+
+function closeModal() {
+  document.getElementById('modal-root').innerHTML = '';
+}
+
+function openModal(title, bodyHtml, footHtml = '') {
+  document.getElementById('modal-root').innerHTML = `
+    <div class="modal-backdrop" id="modal-backdrop">
+      <div class="modal-box" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <h3>${esc(title)}</h3>
+          <button type="button" class="btn btn-sm" data-action="close-modal">&times;</button>
+        </div>
+        <div class="modal-body">${bodyHtml}</div>
+        ${footHtml ? `<div class="modal-foot">${footHtml}</div>` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function getPageMeta(route) {
+  switch (route) {
+    case 'dashboard':
+      return { title: 'Dashboard Terpusat', subtitle: 'Ringkasan Kartu Approved, Proyek R&D Pending, dan kebutuhan material.' };
+    case 'projects':
+      return { title: 'Proyek R&D & BOM Builder', subtitle: 'Alur 5 tahap pengembangan produk & pengisian komponen material.' };
+    case 'project_detail':
+      return { title: 'Lembar Kerja Proyek & BOM (7 Komponen)', subtitle: 'Pengisian spesifikasi teknis, susut, gambar referensi & approval.' };
+    case 'costing':
+      return { title: 'Kalkulasi Costing & Margin', subtitle: 'Simulasi HPP, Beban Produksi, Ex-Work IDR/USD & FOB USD.' };
+    case 'materials':
+      return { title: 'Master Data Material (3 CSV Terpisah)', subtitle: 'Aksesoris, Pipa Alu/Iron/SS, dan Profil Synthetic Rattan / Rope.' };
+    case 'tasks':
+      return { title: 'Task Management & Pelaporan Bug', subtitle: 'Koordinasi tugas desain/revisi dan pelaporan kendala internal.' };
+    case 'settings':
+      return { title: 'Master Tarif Standar & Database', subtitle: 'Tarif maju (Forward-Only), tier packing/overhead & integrasi Supabase.' };
+    case 'audit':
+      return { title: 'Audit Log Sistem', subtitle: 'Jejak perubahan tarif, import CSV, dan persetujuan proyek.' };
+    default:
+      return { title: 'BBI Cost Studio R&D', subtitle: '' };
+  }
+}
+
+function enforceRouteAccess() {
+  if (!state.currentUser) return;
+  const role = state.currentUser.role;
+  if (role === 'sales_guest' && !['dashboard', 'project_detail', 'materials'].includes(state.route)) {
+    state.route = 'dashboard';
+  }
+  if (role === 'rnd' && ['costing', 'settings', 'audit'].includes(state.route)) {
+    state.route = 'dashboard';
+  }
+  if (role === 'costing' && state.route === 'audit') {
+    state.route = 'dashboard';
+  }
+}
+
+function render() {
+  const app = document.getElementById('app');
+  if (!state.currentUser) {
+    app.innerHTML = renderLogin(store.db.users, store.serverAvailable);
+    return;
+  }
+
+  enforceRouteAccess();
+  let bodyHtml = '';
+  switch (state.route) {
+    case 'dashboard':
+      bodyHtml = renderDashboard(state, store);
+      break;
+    case 'projects':
+      bodyHtml = renderProjectsList(state, store);
+      break;
+    case 'project_detail':
+      bodyHtml = renderProjectDetail(state, store);
+      break;
+    case 'costing':
+      bodyHtml = renderCostingModule(state, store);
+      break;
+    case 'materials':
+      bodyHtml = renderMaterialsManager(state, store);
+      break;
+    case 'tasks':
+      bodyHtml = renderTasksAndBugs(state, store);
+      break;
+    case 'settings':
+      bodyHtml = renderMasterSettings(state, store);
+      break;
+    case 'audit':
+      bodyHtml = renderAuditLogs(store);
+      break;
+    default:
+      bodyHtml = renderDashboard(state, store);
+  }
+
+  app.innerHTML = renderAppShell(state, store, bodyHtml, getPageMeta(state.route));
+}
+
+function getActiveProject() {
+  return store.db.projects.find((p) => p.id === state.activeProjectId);
+}
+
+// ---------------------------------------------------------------------------
+// Modal Builders
+// ---------------------------------------------------------------------------
+function showNewProjectModal() {
+  openModal(
+    'Buat Kartu Proyek R&D Baru',
+    `
+      <form id="new-project-form">
+        <div class="form-grid" style="margin-bottom:12px;">
+          <div class="field">
+            <label>SKU Produk *</label>
+            <input name="sku" class="input" required placeholder="Contoh: CCH-088" />
+          </div>
+          <div class="field">
+            <label>Nama Produk *</label>
+            <input name="productName" class="input" required placeholder="Contoh: Nusa Dining Chair" />
+          </div>
+          <div class="field">
+            <label>Kategori Material Utama *</label>
+            <select name="category" class="select">
+              <option value="Synthetic Rattan">Synthetic Rattan</option>
+              <option value="Rope">Rope</option>
+              <option value="Wooden">Wooden</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-grid" style="margin-bottom:12px;">
+          <div class="field"><label>Panjang L (cm)</label><input type="number" name="dimL" class="input" value="60" required /></div>
+          <div class="field"><label>Lebar W (cm)</label><input type="number" name="dimW" class="input" value="58" required /></div>
+          <div class="field"><label>Tinggi H (cm)</label><input type="number" name="dimH" class="input" value="82" required /></div>
+        </div>
+        <div class="grid-2" style="margin-bottom:12px;">
+          <div class="field">
+            <label>Upload Foto Referensi (.jpeg/.jpg/.png)</label>
+            <input type="file" name="refFile" accept="image/*" class="input" />
+          </div>
+          <div class="field">
+            <label>Upload Foto Re-Design (.jpg/.png)</label>
+            <input type="file" name="redesignFile" accept="image/*" class="input" />
+          </div>
+        </div>
+        <div class="field">
+          <label>Catatan Awal Konsep</label>
+          <textarea name="notes" class="textarea" placeholder="Target konstruksi, ergonomi, atau referensi buyer..."></textarea>
+        </div>
+        <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn" data-action="close-modal">Batal</button>
+          <button type="submit" class="btn btn-primary">Buat &amp; Buka Lembar BOM &rarr;</button>
+        </div>
+      </form>
+    `
+  );
+}
+
+function showAddMaterialModal(tab) {
+  let fieldsHtml = '';
+  if (tab === 'accessories') {
+    fieldsHtml = `
+      <div class="form-grid">
+        <div class="field"><label>Kode Item *</label><input name="code" class="input" required /></div>
+        <div class="field"><label>Deskripsi Aksesoris *</label><input name="description" class="input" required /></div>
+        <div class="field"><label>Satuan</label><input name="unit" class="input" value="Pcs" required /></div>
+        <div class="field"><label>Harga / Pcs (IDR)</label><input type="number" name="price" class="input" value="0" required /></div>
+      </div>
+    `;
+  } else if (tab === 'pipes') {
+    fieldsHtml = `
+      <div class="form-grid">
+        <div class="field">
+          <label>Kelompok Logam</label>
+          <select name="metalGroup" class="select">
+            <option value="Aluminium">Aluminium</option>
+            <option value="Iron / SS">Iron / SS</option>
+          </select>
+        </div>
+        <div class="field"><label>Kategori Profil (Section) *</label><input name="section" class="input" placeholder="Misal: Aluminium Tube / Hollow SHS" required /></div>
+        <div class="field"><label>Kode Pipa *</label><input name="code" class="input" required /></div>
+        <div class="field"><label>Deskripsi Dimensi *</label><input name="description" class="input" required /></div>
+        <div class="field"><label>Kg / Batang (600cm, kosongkan jika Iron)</label><input type="number" step="0.01" name="kgPerBatang" class="input" placeholder="1.34" /></div>
+        <div class="field"><label>Satuan</label><input name="unit" class="input" value="Kg/Btg" /></div>
+      </div>
+    `;
+  } else {
+    fieldsHtml = `
+      <div class="form-grid">
+        <div class="field">
+          <label>Kategori</label>
+          <select name="category" class="select">
+            <option value="SYNTHETIC RATTAN">SYNTHETIC RATTAN</option>
+            <option value="ROPE">ROPE</option>
+            <option value="SHOCK">SHOCK</option>
+          </select>
+        </div>
+        <div class="field"><label>Nama Profil *</label><input name="name" class="input" required placeholder="Contoh: Synthetic Rattan 8 mm" /></div>
+        <div class="field"><label>Harga / Kg (IDR)</label><input type="number" name="price" class="input" value="96000" required /></div>
+      </div>
+    `;
+  }
+
+  openModal(
+    `Tambah Item Master (${tab})`,
+    `
+      <form id="add-material-form" data-tab="${esc(tab)}">
+        ${fieldsHtml}
+        <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn" data-action="close-modal">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan ke CSV</button>
+        </div>
+      </form>
+    `
+  );
+}
+
+function showEditMaterialModal(tab, itemId) {
+  const item = store.materials[tab]?.find((m) => m.id === itemId);
+  if (!item) return;
+
+  let fieldsHtml = '';
+  if (tab === 'accessories') {
+    fieldsHtml = `
+      <div class="form-grid">
+        <div class="field"><label>Kode Item *</label><input name="code" class="input" value="${esc(item.code)}" required /></div>
+        <div class="field"><label>Deskripsi Aksesoris *</label><input name="description" class="input" value="${esc(item.description)}" required /></div>
+        <div class="field"><label>Satuan</label><input name="unit" class="input" value="${esc(item.unit || 'Pcs')}" required /></div>
+        <div class="field"><label>Harga / Pcs (IDR)</label><input type="number" name="price" class="input" value="${item.price || 0}" required /></div>
+      </div>
+    `;
+  } else if (tab === 'pipes') {
+    fieldsHtml = `
+      <div class="form-grid">
+        <div class="field">
+          <label>Kelompok Logam</label>
+          <select name="metalGroup" class="select">
+            <option value="Aluminium" ${item.metalGroup === 'Aluminium' ? 'selected' : ''}>Aluminium</option>
+            <option value="Iron / SS" ${item.metalGroup !== 'Aluminium' ? 'selected' : ''}>Iron / SS</option>
+          </select>
+        </div>
+        <div class="field"><label>Kategori Profil (Section) *</label><input name="section" class="input" value="${esc(item.section)}" required /></div>
+        <div class="field"><label>Kode Pipa *</label><input name="code" class="input" value="${esc(item.code)}" required /></div>
+        <div class="field"><label>Deskripsi Dimensi *</label><input name="description" class="input" value="${esc(item.description)}" required /></div>
+        <div class="field"><label>Kg / Batang (600cm)</label><input type="number" step="0.01" name="kgPerBatang" class="input" value="${item.kgPerBatang ?? ''}" placeholder="Kosongkan jika manual" /></div>
+        <div class="field"><label>Satuan</label><input name="unit" class="input" value="${esc(item.unit || 'Kg/Btg')}" /></div>
+      </div>
+    `;
+  } else {
+    fieldsHtml = `
+      <div class="form-grid">
+        <div class="field">
+          <label>Kategori</label>
+          <select name="category" class="select">
+            <option value="SYNTHETIC RATTAN" ${item.category === 'SYNTHETIC RATTAN' ? 'selected' : ''}>SYNTHETIC RATTAN</option>
+            <option value="ROPE" ${item.category === 'ROPE' ? 'selected' : ''}>ROPE</option>
+            <option value="SHOCK" ${item.category === 'SHOCK' ? 'selected' : ''}>SHOCK</option>
+          </select>
+        </div>
+        <div class="field"><label>Nama Profil *</label><input name="name" class="input" value="${esc(item.name)}" required /></div>
+        <div class="field"><label>Harga / Kg (IDR)</label><input type="number" name="price" class="input" value="${item.price || 0}" required /></div>
+      </div>
+    `;
+  }
+
+  openModal(
+    `Edit Item Master (${tab})`,
+    `
+      <form id="edit-material-form" data-tab="${esc(tab)}" data-id="${esc(item.id)}">
+        ${fieldsHtml}
+        <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn" data-action="close-modal">Batal</button>
+          <button type="submit" class="btn btn-primary">Update ke CSV</button>
+        </div>
+      </form>
+    `
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Searchable Type-Ahead Combobox Portal (Pipe & Accessory Pickers)
+// ---------------------------------------------------------------------------
+let activeCombo = null; // { inputEl, type, idx, matches, activeIdx }
+
+function closeComboDropdown() {
+  const existing = document.getElementById('combo-dropdown-portal');
+  if (existing) existing.remove();
+  activeCombo = null;
+}
+
+function getComboMatches(type, query) {
+  const q = String(query || '').trim().toLowerCase();
+  const canSeePrices = ROLE_META[state.currentUser?.role]?.canSeePrices;
+
+  if (type === 'pipe') {
+    const scored = store.materials.pipes.map((mp) => {
+      const code = (mp.code || '').toLowerCase();
+      const desc = (mp.description || '').toLowerCase();
+      const sec = (mp.section || '').toLowerCase();
+      const grp = (mp.metalGroup || '').toLowerCase();
+      let score = 99;
+      if (!q) score = 10;
+      else if (code.startsWith(q)) score = 0;
+      else if (code.includes(q)) score = 1;
+      else if (desc.includes(q)) score = 2;
+      else if (sec.includes(q) || grp.includes(q)) score = 3;
+      else return null;
+      return {
+        score,
+        id: mp.id,
+        title: `${mp.code || '(Tanpa Kode)'} — ${mp.description}`,
+        subtitle: `${mp.metalGroup} • ${mp.section} • ${mp.kgPerBatang ? `${mp.kgPerBatang} kg/btg` : 'Berat input manual'}`,
+        item: mp,
+      };
+    }).filter(Boolean);
+    scored.sort((a, b) => a.score - b.score);
+    return scored.slice(0, 40);
+  }
+
+  // Accessories
+  const customOpt = {
+    score: -1,
+    id: 'custom',
+    title: 'CUSTOM — Input Aksesoris Manual',
+    subtitle: 'Isi deskripsi dan harga satuan secara manual',
+    item: null,
+  };
+  const scored = store.materials.accessories.map((ma) => {
+    const code = (ma.code || '').toLowerCase();
+    const desc = (ma.description || '').toLowerCase();
+    let score = 99;
+    if (!q) score = 10;
+    else if (code.startsWith(q)) score = 0;
+    else if (code.includes(q)) score = 1;
+    else if (desc.includes(q)) score = 2;
+    else return null;
+    return {
+      score,
+      id: ma.id,
+      title: `${ma.code} — ${ma.description}`,
+      subtitle: canSeePrices ? `Satuan: ${ma.unit} • Rp ${(ma.price || 0).toLocaleString('id-ID')}` : `Satuan: ${ma.unit}`,
+      item: ma,
+    };
+  }).filter(Boolean);
+  scored.sort((a, b) => a.score - b.score);
+  return [customOpt, ...scored.slice(0, 40)];
+}
+
+async function applyComboSelection(type, idx, match) {
+  const proj = getActiveProject();
+  if (!proj) return;
+  if (type === 'pipe') {
+    const item = proj.bom.frames[idx];
+    if (!item || !match.item) return;
+    item.materialId = match.item.id;
+    item.code = match.item.code;
+    item.description = match.item.description;
+    item.metalGroup = match.item.metalGroup;
+    item.kgPerBatang = match.item.kgPerBatang;
+  } else if (type === 'acc') {
+    const item = proj.bom.accessories[idx];
+    if (!item) return;
+    if (match.id === 'custom') {
+      item.materialId = 'custom';
+      item.code = 'CUSTOM';
+    } else if (match.item) {
+      item.materialId = match.item.id;
+      item.code = match.item.code;
+      item.description = match.item.description;
+      item.unit = match.item.unit;
+      item.unitPrice = match.item.price;
+    }
+  }
+  proj.updatedAt = new Date().toISOString();
+  closeComboDropdown();
+  await store.saveDb();
+  render();
+}
+
+function renderComboDropdown(inputEl, query = '') {
+  const type = inputEl.dataset.comboType;
+  const idx = Number(inputEl.dataset.comboIdx);
+  const matches = getComboMatches(type, query);
+  const rect = inputEl.getBoundingClientRect();
+
+  let portal = document.getElementById('combo-dropdown-portal');
+  if (!portal) {
+    portal = document.createElement('div');
+    portal.id = 'combo-dropdown-portal';
+    portal.className = 'combo-dropdown';
+    document.body.appendChild(portal);
+  }
+
+  portal.style.left = `${Math.max(8, rect.left)}px`;
+  portal.style.top = `${rect.bottom + 4}px`;
+  portal.style.width = `${Math.max(320, rect.width)}px`;
+
+  activeCombo = { inputEl, type, idx, matches, activeIdx: 0 };
+
+  if (!matches.length) {
+    portal.innerHTML = `<div style="padding:10px;font-size:12.5px;color:var(--muted);">Tidak ada kode/nama yang cocok.</div>`;
+    return;
+  }
+
+  portal.innerHTML = matches.map((m, i) => `
+    <button type="button" class="combo-option ${i === 0 ? 'active' : ''}" data-combo-pick="${i}">
+      <strong>${esc(m.title)}</strong>
+      <small>${esc(m.subtitle)}</small>
+    </button>
+  `).join('');
+}
+
+function showNewTaskModal() {
+  openModal(
+    'Buat Tugas R&D / Costing Baru',
+    `
+      <form id="new-task-form">
+        <div class="form-grid" style="margin-bottom:12px;">
+          <div class="field">
+            <label>Judul Tugas *</label>
+            <input name="title" class="input" required placeholder="Contoh: Revisi sudut sandaran CCH-072" />
+          </div>
+          <div class="field">
+            <label>Terkait Proyek</label>
+            <select name="projectId" class="select">
+              <option value="">-- Umum / Non-Proyek --</option>
+              ${store.db.projects.map((p) => `<option value="${esc(p.id)}">${esc(p.sku)} — ${esc(p.productName)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label>Prioritas</label>
+            <select name="priority" class="select">
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="urgent">Urgent</option>
+              <option value="low">Low</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Deadline</label>
+            <input type="date" name="deadline" class="input" />
+          </div>
+        </div>
+        <div class="grid-2" style="margin-bottom:12px;">
+          <div class="field"><label>Gambar Permintaan</label><input type="file" name="requestFile" accept="image/*" class="input" /></div>
+          <div class="field"><label>Gambar Hasil Re-Design</label><input type="file" name="redesignFile" accept="image/*" class="input" /></div>
+        </div>
+        <div class="field">
+          <label>Deskripsi Tugas</label>
+          <textarea name="description" class="textarea" required></textarea>
+        </div>
+        <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn" data-action="close-modal">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan Tugas</button>
+        </div>
+      </form>
+    `
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Event Wiring
+// ---------------------------------------------------------------------------
+function bindEvents() {
+  const app = document.getElementById('app');
+
+  app.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const action = btn.dataset.action;
+
+    if (action === 'quick-login') {
+      const user = store.db.users.find((u) => u.id === btn.dataset.userId && u.role !== 'admin');
+      if (user) {
+        state.currentUser = user;
+        state.adminUnlocked = false;
+        state.route = 'dashboard';
+        localStorage.setItem(SESSION_KEY, user.id);
+        render();
+        showToast(`Masuk mode review: ${ROLE_META[user.role].label}`, 'info');
+      }
+      return;
+    }
+
+    if (action === 'logout') {
+      state.currentUser = null;
+      state.adminUnlocked = false;
+      localStorage.setItem(SESSION_KEY, '__logged_out__');
+      render();
+      return;
+    }
+
+    if (action === 'nav') {
+      state.route = btn.dataset.route;
+      render();
+      return;
+    }
+
+    if (action === 'open-project') {
+      state.activeProjectId = btn.dataset.id;
+      state.route = 'project_detail';
+      render();
+      return;
+    }
+
+    if (action === 'open-new-project') {
+      showNewProjectModal();
+      return;
+    }
+
+    if (action === 'set-stage') {
+      const proj = store.db.projects.find((p) => p.id === btn.dataset.id);
+      if (proj) {
+        proj.rndStage = Number(btn.dataset.stage);
+        proj.updatedAt = new Date().toISOString();
+        await store.saveDb();
+        render();
+      }
+      return;
+    }
+
+    if (action === 'submit-for-approval') {
+      const proj = store.db.projects.find((p) => p.id === btn.dataset.id);
+      if (proj) {
+        proj.rndStage = 4;
+        proj.status = 'waiting_owner_approval';
+        proj.updatedAt = new Date().toISOString();
+        store.logAudit(state.currentUser, 'SUBMIT_APPROVAL', 'project', proj.sku, 'Diajukan ke tahap 4 (Approval Owner).');
+        await store.saveDb();
+        render();
+        showToast('Proyek diajukan ke Tahap 4 (Menunggu Approval Owner).', 'success');
+      }
+      return;
+    }
+
+    if (action === 'approve-project') {
+      if (state.currentUser.role !== 'admin') return;
+      const proj = store.db.projects.find((p) => p.id === btn.dataset.id);
+      if (proj) {
+        proj.rndStage = 5;
+        proj.status = 'approved';
+        proj.approvedBy = state.currentUser.name;
+        proj.approvedAt = new Date().toISOString();
+        proj.updatedAt = proj.approvedAt;
+        store.logAudit(state.currentUser, 'APPROVE_PROJECT', 'project', proj.sku, 'Owner menyetujui & Admin mengunci status Approved.');
+        await store.saveDb();
+        render();
+        showToast(`Proyek ${proj.sku} resmi Approved & terkunci untuk Produksi/Sales!`, 'success');
+      }
+      return;
+    }
+
+    if (action === 'unlock-project') {
+      if (state.currentUser.role !== 'admin') return;
+      const proj = store.db.projects.find((p) => p.id === btn.dataset.id);
+      if (proj) {
+        proj.status = 'waiting_owner_approval';
+        proj.rndStage = 4;
+        proj.updatedAt = new Date().toISOString();
+        store.logAudit(state.currentUser, 'UNLOCK_PROJECT', 'project', proj.sku, 'Kunci proyek dibuka kembali oleh Admin.');
+        await store.saveDb();
+        render();
+        showToast(`Proyek ${proj.sku} dibuka kembali untuk revisi.`, 'info');
+      }
+      return;
+    }
+
+    if (action === 'sync-project-snapshot') {
+      const proj = store.db.projects.find((p) => p.id === btn.dataset.id);
+      if (proj && proj.status !== 'approved') {
+        proj.rateSnapshot = snapshotRates(store.db.masterSettings);
+        proj.updatedAt = new Date().toISOString();
+        store.logAudit(state.currentUser, 'SYNC_RATE_SNAPSHOT', 'project', proj.sku, 'Menarik snapshot Master Tarif terbaru.');
+        await store.saveDb();
+        render();
+        showToast('Snapshot tarif proyek diperbarui ke tarif master terbaru.', 'success');
+      }
+      return;
+    }
+
+    // BOM Add/Delete actions
+    if (action === 'add-bom-frame') {
+      const proj = getActiveProject();
+      if (!proj) return;
+      proj.bom.frames.push({
+        id: `f_${Date.now()}`,
+        materialId: '',
+        code: '',
+        description: '',
+        metalGroup: 'Aluminium',
+        kgPerBatang: null,
+        lengthCm: 0,
+        manualNetWeightKg: 0,
+        wastePct: 8,
+      });
+      await store.saveDb();
+      render();
+      return;
+    }
+
+    if (action === 'add-bom-weaving-mat') {
+      const proj = getActiveProject();
+      if (!proj) return;
+      proj.bom.weavingMaterials.push({
+        id: `wm_${Date.now()}`,
+        materialId: '',
+        category: 'SYNTHETIC RATTAN',
+        name: '',
+        weightKg: 0,
+        wastePct: 5,
+        areaM2: 0,
+        layers: 1,
+        unitPrice: 0,
+      });
+      await store.saveDb();
+      render();
+      return;
+    }
+
+    if (action === 'add-bom-weaving-labor') {
+      const proj = getActiveProject();
+      if (!proj) return;
+      proj.bom.weavingLabors.push({
+        id: `wl_${Date.now()}`,
+        motif: WEAVING_MOTIFS[1],
+        laborType: WEAVING_LABOR_TYPES[0],
+        qty: 1,
+        manualTariff: 0,
+        notes: '',
+      });
+      await store.saveDb();
+      render();
+      return;
+    }
+
+    if (action === 'add-bom-acc') {
+      const proj = getActiveProject();
+      if (!proj) return;
+      proj.bom.accessories.push({
+        id: `acc_${Date.now()}`,
+        materialId: 'custom',
+        code: 'CUSTOM',
+        description: '',
+        unit: 'Pcs',
+        qty: 1,
+        unitPrice: 0,
+      });
+      await store.saveDb();
+      render();
+      return;
+    }
+
+    if (action === 'add-bom-teak') {
+      const proj = getActiveProject();
+      if (!proj) return;
+      proj.bom.teakItems.push({
+        id: `tk_${Date.now()}`,
+        teakType: 'Teak Frame',
+        description: '',
+        qty: 1,
+        woodMaterialCost: 0,
+        laborCost: 0,
+        finishingMaterialCost: 0,
+      });
+      await store.saveDb();
+      render();
+      return;
+    }
+
+    if (action === 'del-bom-item') {
+      const proj = getActiveProject();
+      if (!proj) return;
+      const group = btn.dataset.group;
+      const idx = Number(btn.dataset.idx);
+      if (Array.isArray(proj.bom[group])) {
+        proj.bom[group].splice(idx, 1);
+        await store.saveDb();
+        render();
+      }
+      return;
+    }
+
+    // Exports & Prints
+    if (action === 'export-jpeg') {
+      const proj = store.db.projects.find((p) => p.id === btn.dataset.id);
+      if (!proj) return;
+      const canSeePrices = ROLE_META[state.currentUser.role].canSeePrices;
+      await downloadProductCardJpeg(proj, canSeePrices);
+      showToast(`Kartu Produk ${proj.sku}.jpg berhasil diunduh.`, 'success');
+      return;
+    }
+
+    if (action === 'print-workshop' || action === 'print-approval') {
+      const proj = store.db.projects.find((p) => p.id === btn.dataset.id);
+      if (!proj) return;
+      const canSeePrices = ROLE_META[state.currentUser.role].canSeePrices;
+      const docType = action === 'print-approval' ? 'approval' : 'workshop';
+      if (docType === 'approval' && !canSeePrices) return;
+      document.getElementById('print-root').innerHTML = buildPrintableHtml(proj, docType, canSeePrices);
+      window.print();
+      return;
+    }
+
+    // Master Materials CSV actions
+    if (action === 'switch-mat-tab') {
+      state.materialTab = btn.dataset.tab;
+      state.materialSearch = '';
+      render();
+      return;
+    }
+
+    if (action === 'open-add-material') {
+      showAddMaterialModal(btn.dataset.tab);
+      return;
+    }
+
+    if (action === 'open-edit-material') {
+      if (!ROLE_META[state.currentUser.role].canEditMaster) return;
+      showEditMaterialModal(btn.dataset.tab, btn.dataset.id);
+      return;
+    }
+
+    if (action === 'del-material') {
+      if (!ROLE_META[state.currentUser.role].canEditMaster) return;
+      const tab = btn.dataset.tab;
+      const filtered = store.materials[tab].filter((it) => it.id !== btn.dataset.id);
+      await store.saveMaterialDataset(tab, filtered);
+      store.logAudit(state.currentUser, 'DELETE_MATERIAL', tab, btn.dataset.id, 'Menghapus item dari CSV terpisah.');
+      await store.saveDb();
+      render();
+      showToast('Item material dihapus & CSV diperbarui.', 'info');
+      return;
+    }
+
+    if (action === 'export-csv') {
+      const tab = btn.dataset.tab;
+      let csv = '';
+      let filename = '';
+      if (tab === 'accessories') {
+        csv = serializeAccessoriesCsv(store.materials.accessories);
+        filename = 'DATA aksesories.csv';
+      } else if (tab === 'pipes') {
+        csv = serializePipesCsv(store.materials.pipes);
+        filename = 'DATA PIPA ALU-IRON-SS.csv';
+      } else {
+        csv = serializeWeavingCsv(store.materials.weaving);
+        filename = 'DATA SYNTETIC - ROPE profil.csv';
+      }
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`Export ${filename} berhasil.`, 'success');
+      return;
+    }
+
+    // Tasks
+    if (action === 'open-new-task') {
+      showNewTaskModal();
+      return;
+    }
+
+    if (action === 'toggle-task-done') {
+      const t = store.db.tasks.find((x) => x.id === btn.dataset.id);
+      if (t) {
+        t.status = t.status === 'done' ? 'in_progress' : 'done';
+        await store.saveDb();
+        render();
+      }
+      return;
+    }
+
+    if (action === 'toggle-supa-setup') {
+      if (state.currentUser.role !== 'admin') return;
+      state.showSupaSetup = !state.showSupaSetup;
+      render();
+      return;
+    }
+
+    if (action === 'save-supabase-cfg') {
+      if (state.currentUser.role !== 'admin') return;
+      const url = document.getElementById('supa-url')?.value.trim() || '';
+      const anonKey = document.getElementById('supa-key')?.value.trim() || '';
+      const autoSync = Boolean(document.getElementById('supa-autosync')?.checked);
+      store.db.supabaseConfig = {
+        ...(store.db.supabaseConfig || {}),
+        url,
+        anonKey,
+        autoSync,
+        enabled: Boolean(url && anonKey),
+      };
+      state.showSupaSetup = false;
+      store.logAudit(state.currentUser, 'UPDATE_SUPABASE_CFG', 'settings', 'supabase', { enabled: Boolean(url && anonKey), autoSync });
+      await store.saveDb();
+      render();
+      showToast('Konfigurasi Supabase disimpan.', 'success');
+      return;
+    }
+
+    if (action === 'test-supabase') {
+      if (state.currentUser.role !== 'admin') return;
+      try {
+        const res = await supaSync.testConnection(store.db.supabaseConfig);
+        showToast(
+          res.authenticated
+            ? `Koneksi Supabase OK (Auth: ${res.userEmail})`
+            : 'Koneksi REST Supabase OK (belum login Supabase Auth).',
+          'success'
+        );
+      } catch (err) {
+        showToast(`Uji koneksi gagal: ${err.message}`, 'error');
+      }
+      return;
+    }
+
+    if (action === 'supa-signin') {
+      if (state.currentUser.role !== 'admin') return;
+      const email = document.getElementById('supa-auth-email')?.value.trim() || '';
+      const pass = document.getElementById('supa-auth-pass')?.value || '';
+      if (!email || !pass) {
+        showToast('Isi email dan password akun Supabase.', 'error');
+        return;
+      }
+      try {
+        const session = await supaSync.signIn(store.db.supabaseConfig, email, pass);
+        state.supaAuthed = true;
+        state.supaEmail = session.user.email;
+        render();
+        showToast(`Login Supabase berhasil (${session.user.email}).`, 'success');
+      } catch (err) {
+        showToast(`Login Supabase gagal: ${err.message}`, 'error');
+      }
+      return;
+    }
+
+    if (action === 'supa-signup') {
+      if (state.currentUser.role !== 'admin') return;
+      const email = document.getElementById('supa-auth-email')?.value.trim() || '';
+      const pass = document.getElementById('supa-auth-pass')?.value || '';
+      if (!email || !pass) {
+        showToast('Isi email dan password untuk mendaftar ke Supabase Auth.', 'error');
+        return;
+      }
+      try {
+        const res = await supaSync.signUp(store.db.supabaseConfig, email, pass);
+        if (res.needsEmailConfirm) {
+          showToast('Pendaftaran berhasil! Cek email konfirmasi di inbox atau matikan Confirm Email di Supabase Auth.', 'info');
+        } else {
+          state.supaAuthed = true;
+          state.supaEmail = res.user.email;
+          render();
+          showToast(`Akun Supabase terdaftar & login (${res.user.email}).`, 'success');
+        }
+      } catch (err) {
+        showToast(`Daftar Supabase gagal: ${err.message}`, 'error');
+      }
+      return;
+    }
+
+    if (action === 'supa-signout') {
+      supaSync.signOut();
+      state.supaAuthed = false;
+      state.supaEmail = '';
+      render();
+      showToast('Keluar dari Supabase Auth.', 'info');
+      return;
+    }
+
+    if (action === 'sync-push-supabase') {
+      if (state.currentUser.role !== 'admin') return;
+      state.supaSyncing = true;
+      render();
+      try {
+        if (!supaSync.session?.access_token) {
+          const email = document.getElementById('supa-auth-email')?.value.trim() || '';
+          const pass = document.getElementById('supa-auth-pass')?.value || '';
+          if (email && pass) {
+            const session = await supaSync.signIn(store.db.supabaseConfig, email, pass);
+            state.supaAuthed = true;
+            state.supaEmail = session.user.email;
+          }
+        }
+        const stats = await supaSync.pushAll(store);
+        store.logAudit(state.currentUser, 'SUPABASE_PUSH', 'database', 'all', stats);
+        await store.saveDb();
+        state.supaSyncing = false;
+        render();
+        showToast(`Push ke Supabase berhasil (${stats.projects} proyek, ${stats.accessories + stats.pipes + stats.weaving} material).`, 'success');
+      } catch (err) {
+        state.supaSyncing = false;
+        render();
+        showToast(`Push Supabase gagal: ${err.message}`, 'error');
+      }
+      return;
+    }
+
+    if (action === 'sync-pull-supabase') {
+      if (state.currentUser.role !== 'admin') return;
+      state.supaSyncing = true;
+      render();
+      try {
+        const stats = await supaSync.pullAll(store);
+        store.logAudit(state.currentUser, 'SUPABASE_PULL', 'database', 'all', stats);
+        await store.saveDb();
+        state.supaSyncing = false;
+        render();
+        showToast(`Pull dari Supabase berhasil (${stats.projects} proyek & 3 CSV lokal diperbarui).`, 'success');
+      } catch (err) {
+        state.supaSyncing = false;
+        render();
+        showToast(`Pull Supabase gagal: ${err.message}`, 'error');
+      }
+    }
+  });
+
+  // Handle change & input events
+  app.addEventListener('change', async (e) => {
+    const el = e.target;
+
+    // Role switcher in topbar
+    if (el.dataset.action === 'switch-role') {
+      const nextUser = store.db.users.find((u) => u.id === el.value);
+      if (nextUser && (nextUser.role !== 'admin' || state.adminUnlocked)) {
+        state.currentUser = nextUser;
+        localStorage.setItem(SESSION_KEY, nextUser.id);
+        render();
+        showToast(`Beralih ke peran ${ROLE_META[nextUser.role].label}`, 'info');
+      }
+      return;
+    }
+
+    // Project filter
+    if (el.dataset.action === 'filter-projects-stage') {
+      state.projectStageFilter = el.value;
+      render();
+      return;
+    }
+
+    if (el.dataset.action === 'select-costing-project') {
+      state.costingProjectId = el.value;
+      render();
+      return;
+    }
+
+    // Project metadata fields
+    if (el.dataset.projField) {
+      const proj = getActiveProject();
+      if (!proj) return;
+      const f = el.dataset.projField;
+      proj[f] = ['dimL', 'dimW', 'dimH'].includes(f) ? Number(el.value) || 0 : el.value;
+      proj.updatedAt = new Date().toISOString();
+      await store.saveDb();
+      render();
+      return;
+    }
+
+    // Upload project image
+    if (el.dataset.action === 'upload-proj-img' && el.files?.[0]) {
+      const proj = store.db.projects.find((p) => p.id === el.dataset.id);
+      if (!proj) return;
+      const url = await store.uploadImage(el.files[0]);
+      proj[el.dataset.field] = url;
+      proj.updatedAt = new Date().toISOString();
+      await store.saveDb();
+      render();
+      showToast('Gambar berhasil diunggah.', 'success');
+      return;
+    }
+
+    // BOM Frame product-level Konstruksi & Tyrus
+    if (el.dataset.bomFrameMeta) {
+      const proj = getActiveProject();
+      if (!proj) return;
+      const field = el.dataset.bomFrameMeta;
+      proj.bom[field] = field === 'tyrusQty' ? Math.max(0, Number(el.value) || 0) : el.value;
+      proj.updatedAt = new Date().toISOString();
+      await store.saveDb();
+      render();
+      return;
+    }
+
+    // BOM Frame edits
+    if (el.dataset.bomFrame !== undefined) {
+      const proj = getActiveProject();
+      if (!proj) return;
+      const idx = Number(el.dataset.bomFrame);
+      const item = proj.bom.frames[idx];
+      const field = el.dataset.field;
+      item[field] = Number(el.value) || 0;
+      proj.updatedAt = new Date().toISOString();
+      await store.saveDb();
+      render();
+      return;
+    }
+
+    // BOM Weaving Material edits
+    if (el.dataset.bomWeavmat !== undefined) {
+      const proj = getActiveProject();
+      if (!proj) return;
+      const idx = Number(el.dataset.bomWeavmat);
+      const item = proj.bom.weavingMaterials[idx];
+      const field = el.dataset.field;
+      if (field === 'materialId') {
+        const master = store.materials.weaving.find((w) => w.id === el.value);
+        item.materialId = el.value;
+        if (master) {
+          item.category = master.category;
+          item.name = master.name;
+          item.unitPrice = master.price;
+        }
+      } else {
+        item[field] = Number(el.value) || 0;
+      }
+      proj.updatedAt = new Date().toISOString();
+      await store.saveDb();
+      render();
+      return;
+    }
+
+    // BOM Weaving Labor edits
+    if (el.dataset.bomWeavlabor !== undefined) {
+      const proj = getActiveProject();
+      if (!proj) return;
+      const idx = Number(el.dataset.bomWeavlabor);
+      const item = proj.bom.weavingLabors[idx];
+      const field = el.dataset.field;
+      item[field] = ['qty', 'manualTariff'].includes(field) ? Number(el.value) || 0 : el.value;
+      proj.updatedAt = new Date().toISOString();
+      await store.saveDb();
+      render();
+      return;
+    }
+
+    // BOM Accessories edits
+    if (el.dataset.bomAcc !== undefined) {
+      const proj = getActiveProject();
+      if (!proj) return;
+      const idx = Number(el.dataset.bomAcc);
+      const item = proj.bom.accessories[idx];
+      const field = el.dataset.field;
+      if (field === 'materialId') {
+        item.materialId = el.value;
+        if (el.value !== 'custom') {
+          const master = store.materials.accessories.find((a) => a.id === el.value);
+          if (master) {
+            item.code = master.code;
+            item.description = master.description;
+            item.unit = master.unit;
+            item.unitPrice = master.price;
+          }
+        } else {
+          item.code = 'CUSTOM';
+        }
+      } else if (field === 'description') {
+        item.description = el.value;
+      } else {
+        item[field] = Number(el.value) || 0;
+      }
+      proj.updatedAt = new Date().toISOString();
+      await store.saveDb();
+      render();
+      return;
+    }
+
+    // BOM Coating & Packing
+    if (el.dataset.bomCoating) {
+      const proj = getActiveProject();
+      if (!proj) return;
+      const f = el.dataset.bomCoating;
+      proj.bom.coating[f] = f === 'manualCost' ? Number(el.value) || 0 : el.value;
+      proj.updatedAt = new Date().toISOString();
+      await store.saveDb();
+      render();
+      return;
+    }
+
+    if (el.dataset.bomPacking) {
+      const proj = getActiveProject();
+      if (!proj) return;
+      proj.bom.packing.tierId = el.value;
+      proj.updatedAt = new Date().toISOString();
+      await store.saveDb();
+      render();
+      return;
+    }
+
+    // BOM Teak
+    if (el.dataset.bomTeak !== undefined) {
+      const proj = getActiveProject();
+      if (!proj) return;
+      const idx = Number(el.dataset.bomTeak);
+      const item = proj.bom.teakItems[idx];
+      const field = el.dataset.field;
+      item[field] = ['qty', 'woodMaterialCost', 'laborCost', 'finishingMaterialCost'].includes(field)
+        ? Number(el.value) || 0
+        : el.value;
+      proj.updatedAt = new Date().toISOString();
+      await store.saveDb();
+      render();
+      return;
+    }
+
+    // Costing Simulator inputs
+    if (el.dataset.costingField) {
+      const proj = store.db.projects.find((p) => p.id === el.dataset.costingId);
+      if (!proj) return;
+      proj.costing[el.dataset.costingField] = Number(el.value) || 0;
+      proj.updatedAt = new Date().toISOString();
+      await store.saveDb();
+      render();
+      return;
+    }
+
+    // Inline Master Material Edit
+    if (el.dataset.matEdit) {
+      if (!ROLE_META[state.currentUser.role].canEditMaster) return;
+      const tab = el.dataset.matEdit;
+      const item = store.materials[tab].find((m) => m.id === el.dataset.id);
+      if (!item) return;
+      const field = el.dataset.field;
+      if (field === 'kgPerBatang') {
+        item.kgPerBatang = el.value === '' ? null : Number(el.value);
+      } else {
+        item[field] = Number(el.value) || 0;
+        item.missingPrice = item[field] <= 0;
+      }
+      await store.saveMaterialDataset(tab, store.materials[tab]);
+      store.logAudit(state.currentUser, 'EDIT_MATERIAL_CSV', tab, item.code || item.name, { [field]: item[field] });
+      await store.saveDb();
+      showToast('Master CSV tersimpan (Forward-Only untuk proyek baru).', 'success');
+      return;
+    }
+
+    // CSV Import
+    if (el.dataset.action === 'import-csv' && el.files?.[0]) {
+      const tab = el.dataset.tab;
+      const text = await el.files[0].text();
+      try {
+        const count = await store.importRawCsv(tab, text, 'replace');
+        store.logAudit(state.currentUser, 'IMPORT_CSV', tab, el.files[0].name, `Berhasil import ${count} baris.`);
+        await store.saveDb();
+        render();
+        showToast(`Import ${el.files[0].name} berhasil (${count} item).`, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+      return;
+    }
+  });
+
+  // Search inputs & type-ahead comboboxes
+  app.addEventListener('focusin', (e) => {
+    const el = e.target;
+    if (el.dataset?.comboType && !el.disabled) {
+      el.select();
+      renderComboDropdown(el, '');
+    }
+  });
+
+  app.addEventListener('input', (e) => {
+    const el = e.target;
+    if (el.dataset?.comboType && !el.disabled) {
+      renderComboDropdown(el, el.value);
+      return;
+    }
+    if (el.dataset.action === 'filter-projects-search') {
+      state.projectSearch = el.value;
+      render();
+      const restored = app.querySelector('[data-action="filter-projects-search"]');
+      if (restored) { restored.focus(); restored.setSelectionRange(el.value.length, el.value.length); }
+    } else if (el.dataset.action === 'search-material') {
+      state.materialSearch = el.value;
+      render();
+      const restored = app.querySelector('[data-action="search-material"]');
+      if (restored) { restored.focus(); restored.setSelectionRange(el.value.length, el.value.length); }
+    }
+  });
+
+  app.addEventListener('keydown', async (e) => {
+    if (!activeCombo) return;
+    if (e.target !== activeCombo.inputEl) return;
+    const portal = document.getElementById('combo-dropdown-portal');
+    if (!portal) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      activeCombo.activeIdx = Math.min(activeCombo.matches.length - 1, activeCombo.activeIdx + 1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      activeCombo.activeIdx = Math.max(0, activeCombo.activeIdx - 1);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const pick = activeCombo.matches[activeCombo.activeIdx];
+      if (pick) await applyComboSelection(activeCombo.type, activeCombo.idx, pick);
+      return;
+    } else if (e.key === 'Escape') {
+      closeComboDropdown();
+      return;
+    } else {
+      return;
+    }
+
+    portal.querySelectorAll('.combo-option').forEach((opt, i) => {
+      opt.classList.toggle('active', i === activeCombo.activeIdx);
+      if (i === activeCombo.activeIdx) opt.scrollIntoView({ block: 'nearest' });
+    });
+  });
+
+  document.addEventListener('mousedown', async (e) => {
+    if (!activeCombo) return;
+    const pickBtn = e.target.closest('[data-combo-pick]');
+    if (pickBtn) {
+      e.preventDefault();
+      const match = activeCombo.matches[Number(pickBtn.dataset.comboPick)];
+      if (match) await applyComboSelection(activeCombo.type, activeCombo.idx, match);
+      return;
+    }
+    if (!e.target.closest('#combo-dropdown-portal') && e.target !== activeCombo.inputEl) {
+      closeComboDropdown();
+    }
+  });
+
+  // Form Submissions inside app
+  app.addEventListener('submit', async (e) => {
+    const form = e.target;
+    if (form.id === 'login-form') {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const email = String(fd.get('email') || '').trim().toLowerCase();
+      const pin = String(fd.get('pin') || '').trim();
+      const user = store.db.users.find((u) => u.email.toLowerCase() === email && u.pin === pin);
+      if (!user) {
+        showToast('Email atau password tidak cocok.', 'error');
+        return;
+      }
+      state.currentUser = user;
+      state.adminUnlocked = user.role === 'admin';
+      state.route = 'dashboard';
+      localStorage.setItem(SESSION_KEY, user.id);
+
+      // Automatically authenticate Supabase on Admin login so no second login is needed inside!
+      if (user.role === 'admin' && store.db.supabaseConfig?.enabled) {
+        try {
+          const session = await supaSync.signIn(store.db.supabaseConfig, email, pin);
+          state.supaAuthed = true;
+          state.supaEmail = session.user.email;
+          showToast('Masuk sebagai Admin & otomatis terhubung ke Supabase!', 'success');
+        } catch (err) {
+          showToast(`Masuk sebagai Admin (Supabase Auth belum tersambung: ${err.message})`, 'info');
+        }
+      } else {
+        showToast(`Masuk sebagai ${user.name}`, 'success');
+      }
+
+      render();
+      return;
+    }
+
+    if (form.id === 'bug-report-form') {
+      e.preventDefault();
+      const fd = new FormData(form);
+      store.db.bugReports.unshift({
+        id: `bug_${Date.now()}`,
+        title: fd.get('title'),
+        module: fd.get('module'),
+        severity: fd.get('severity'),
+        description: fd.get('description'),
+        status: 'open',
+        reportedBy: state.currentUser.name,
+        createdAt: new Date().toISOString(),
+      });
+      await store.saveDb();
+      render();
+      showToast('Laporan bug terkirim.', 'success');
+      return;
+    }
+
+    if (form.id === 'master-settings-form') {
+      e.preventDefault();
+      if (state.currentUser.role !== 'admin') return;
+      const fd = new FormData(form);
+      const ms = store.db.masterSettings;
+      ms.frameFullWeavingPrice = Number(fd.get('frameFullWeavingPrice')) || 0;
+      ms.frameExposedPrice = Number(fd.get('frameExposedPrice')) || 0;
+      ms.frameLaborPrice = Number(fd.get('frameLaborPrice')) || 0;
+      ms.tyrusPrice = Number(fd.get('tyrusPrice')) || 0;
+      ms.coatingStdPrice = Number(fd.get('coatingStdPrice')) || 0;
+      ms.coatingWoodGrainPrice = Number(fd.get('coatingWoodGrainPrice')) || 0;
+      ms.exchangeRateUsd = Number(fd.get('exchangeRateUsd')) || 16000;
+      ms.defaultMarginPct = Number(fd.get('defaultMarginPct')) || 30;
+      ms.defaultFobAddonUsd = Number(fd.get('defaultFobAddonUsd')) || 12;
+
+      form.querySelectorAll('[data-packing-tier]').forEach((inp) => {
+        const i = Number(inp.dataset.packingTier);
+        if (ms.packingTiers[i]) ms.packingTiers[i].price = Number(inp.value) || 0;
+      });
+      form.querySelectorAll('[data-overhead-tier]').forEach((inp) => {
+        const i = Number(inp.dataset.overheadTier);
+        if (ms.overheadTiers[i]) ms.overheadTiers[i].cost = Number(inp.value) || 0;
+      });
+
+      store.logAudit(state.currentUser, 'UPDATE_MASTER_RATES', 'master_settings', 'global', 'Pembaruan tarif standar (Forward-Only).');
+      await store.saveDb();
+      render();
+      showToast('Master Tarif Standar disimpan (berlaku untuk proyek baru).', 'success');
+    }
+  });
+
+  // Modal Events
+  const modalRoot = document.getElementById('modal-root');
+  modalRoot.addEventListener('click', (e) => {
+    if (e.target.id === 'modal-backdrop' || e.target.closest('[data-action="close-modal"]')) {
+      closeModal();
+    }
+  });
+
+  modalRoot.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+
+    if (form.id === 'new-project-form') {
+      const fd = new FormData(form);
+      const refFile = form.refFile?.files?.[0];
+      const redFile = form.redesignFile?.files?.[0];
+      const refImageUrl = refFile ? await store.uploadImage(refFile) : '';
+      const redesignImageUrl = redFile ? await store.uploadImage(redFile) : '';
+      const now = new Date().toISOString();
+      const newProj = {
+        id: `proj_${Date.now()}`,
+        sku: String(fd.get('sku')).trim(),
+        productName: String(fd.get('productName')).trim(),
+        category: String(fd.get('category')),
+        dimL: Number(fd.get('dimL')) || 0,
+        dimW: Number(fd.get('dimW')) || 0,
+        dimH: Number(fd.get('dimH')) || 0,
+        rndStage: 2,
+        status: 'pending',
+        refImageUrl,
+        redesignImageUrl,
+        notes: String(fd.get('notes') || ''),
+        rateSnapshot: snapshotRates(store.db.masterSettings),
+        createdBy: state.currentUser.name,
+        approvedBy: null,
+        approvedAt: null,
+        createdAt: now,
+        updatedAt: now,
+        bom: {
+          frameConstruction: 'full_weave',
+          tyrusQty: 0,
+          frames: [],
+          weavingMaterials: [],
+          weavingLabors: [],
+          accessories: [],
+          coating: { type: 'std_full_weaving', manualCost: 0, useGrossWeight: true },
+          teakItems: [],
+          packing: { tierId: 'kursi', customCost: 0 },
+        },
+        costing: {
+          targetMarginPct: store.db.masterSettings.defaultMarginPct,
+          exchangeRateUsd: store.db.masterSettings.exchangeRateUsd,
+          fobAddonUsd: store.db.masterSettings.defaultFobAddonUsd,
+        },
+      };
+
+      store.db.projects.unshift(newProj);
+      store.logAudit(state.currentUser, 'CREATE_PROJECT', 'project', newProj.sku, `Membuat kartu proyek ${newProj.productName}`);
+      await store.saveDb();
+      closeModal();
+      // Auto-open BOM Builder per PRD Section 3B!
+      state.activeProjectId = newProj.id;
+      state.route = 'project_detail';
+      render();
+      showToast(`Kartu ${newProj.sku} dibuat. Lembar BOM dibuka otomatis.`, 'success');
+      return;
+    }
+
+    if (form.id === 'add-material-form') {
+      const tab = form.dataset.tab;
+      const fd = new FormData(form);
+      if (tab === 'accessories') {
+        store.materials.accessories.push({
+          id: `acc_${Date.now()}`,
+          code: String(fd.get('code')).trim(),
+          description: String(fd.get('description')).trim(),
+          unit: String(fd.get('unit') || 'Pcs').trim(),
+          price: Number(fd.get('price')) || 0,
+          missingPrice: Number(fd.get('price')) <= 0,
+        });
+      } else if (tab === 'pipes') {
+        const kgRaw = String(fd.get('kgPerBatang') || '').trim();
+        store.materials.pipes.push({
+          id: `pipe_${Date.now()}`,
+          metalGroup: String(fd.get('metalGroup')),
+          section: String(fd.get('section')).trim(),
+          code: String(fd.get('code')).trim(),
+          description: String(fd.get('description')).trim(),
+          kgPerBatang: kgRaw ? Number(kgRaw) : null,
+          unit: String(fd.get('unit') || 'Kg/Btg').trim(),
+        });
+      } else {
+        store.materials.weaving.push({
+          id: `weav_${Date.now()}`,
+          category: String(fd.get('category')),
+          name: String(fd.get('name')).trim(),
+          price: Number(fd.get('price')) || 0,
+          missingPrice: Number(fd.get('price')) <= 0,
+        });
+      }
+      await store.saveMaterialDataset(tab, store.materials[tab]);
+      store.logAudit(state.currentUser, 'ADD_MATERIAL_CSV', tab, String(fd.get('code') || fd.get('name')), 'Menambah item ke CSV terpisah.');
+      await store.saveDb();
+      closeModal();
+      render();
+      showToast('Item berhasil ditambahkan & disimpan ke CSV terpisah.', 'success');
+      return;
+    }
+
+    if (form.id === 'edit-material-form') {
+      const tab = form.dataset.tab;
+      const itemId = form.dataset.id;
+      const item = store.materials[tab]?.find((m) => m.id === itemId);
+      if (!item) return;
+      const fd = new FormData(form);
+      if (tab === 'accessories') {
+        item.code = String(fd.get('code')).trim();
+        item.description = String(fd.get('description')).trim();
+        item.unit = String(fd.get('unit') || 'Pcs').trim();
+        item.price = Number(fd.get('price')) || 0;
+        item.missingPrice = item.price <= 0;
+      } else if (tab === 'pipes') {
+        const kgRaw = String(fd.get('kgPerBatang') || '').trim();
+        item.metalGroup = String(fd.get('metalGroup'));
+        item.section = String(fd.get('section')).trim();
+        item.code = String(fd.get('code')).trim();
+        item.description = String(fd.get('description')).trim();
+        item.kgPerBatang = kgRaw ? Number(kgRaw) : null;
+        item.unit = String(fd.get('unit') || 'Kg/Btg').trim();
+      } else {
+        item.category = String(fd.get('category'));
+        item.name = String(fd.get('name')).trim();
+        item.price = Number(fd.get('price')) || 0;
+        item.missingPrice = item.price <= 0;
+      }
+      await store.saveMaterialDataset(tab, store.materials[tab]);
+      store.logAudit(state.currentUser, 'EDIT_MATERIAL_CSV', tab, String(item.code || item.name), 'Memperbarui item di CSV terpisah.');
+      await store.saveDb();
+      closeModal();
+      render();
+      showToast('Data material diperbarui & disimpan ke CSV terpisah.', 'success');
+      return;
+    }
+
+    if (form.id === 'new-task-form') {
+      const fd = new FormData(form);
+      const reqFile = form.requestFile?.files?.[0];
+      const redFile = form.redesignFile?.files?.[0];
+      store.db.tasks.unshift({
+        id: `task_${Date.now()}`,
+        projectId: String(fd.get('projectId') || ''),
+        title: String(fd.get('title')).trim(),
+        description: String(fd.get('description') || '').trim(),
+        priority: String(fd.get('priority') || 'medium'),
+        deadline: String(fd.get('deadline') || ''),
+        status: 'open',
+        requestImageUrl: reqFile ? await store.uploadImage(reqFile) : '',
+        redesignImageUrl: redFile ? await store.uploadImage(redFile) : '',
+        createdBy: state.currentUser.name,
+        createdAt: new Date().toISOString(),
+      });
+      await store.saveDb();
+      closeModal();
+      render();
+      showToast('Tugas baru berhasil ditambahkan.', 'success');
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------
+async function bootstrap() {
+  await store.init();
+  store.onAfterSave = scheduleAutoSync;
+  const savedUserId = localStorage.getItem(SESSION_KEY);
+  if (savedUserId && savedUserId !== '__logged_out__') {
+    const found = store.db.users.find((u) => u.id === savedUserId) || null;
+    if (found) {
+      state.currentUser = found;
+      state.adminUnlocked = found.role === 'admin';
+    }
+  } else {
+    state.currentUser = null;
+    state.adminUnlocked = false;
+  }
+  bindEvents();
+  render();
+}
+
+bootstrap().catch((err) => {
+  console.error(err);
+  document.getElementById('app').innerHTML = `<div class="card" style="margin:40px auto;max-width:600px;"><h3>Gagal Memuat Aplikasi</h3><p>${esc(err.message)}</p></div>`;
+});

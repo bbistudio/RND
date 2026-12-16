@@ -1,0 +1,10 @@
+# Local runtime database & uploaded images (keep private, do not commit)
+data/db.json
+uploads/*
+!uploads/.gitkeep
+
+# Python cache & temp files
+__pycache__/
+*.pyc
+*.tmp
+.env
