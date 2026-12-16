@@ -40,6 +40,7 @@ const ICONS = {
   printer: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>`,
   plus: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
   edit: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  menu: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>`,
 };
 
 export function statusBadge(status) {
@@ -130,7 +131,8 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
   ].filter((n) => n.show);
 
   return `
-    <div class="app-shell" data-role="${esc(user.role)}">
+    <div class="app-shell ${state.mobileNavOpen ? 'nav-open' : ''}" data-role="${esc(user.role)}">
+      <div class="mobile-nav-backdrop" data-action="close-mobile-nav"></div>
       <aside class="sidebar">
         <div class="sidebar-header">
           <div class="sidebar-logo">BBI</div>
@@ -171,9 +173,12 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
 
       <div class="main-area">
         <header class="topbar">
-          <div class="topbar-title">
-            <h2>${esc(pageMeta.title)}</h2>
-            <p>${esc(pageMeta.subtitle)}</p>
+          <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+            <button type="button" class="mobile-menu-btn" data-action="toggle-mobile-nav" aria-label="Buka Menu">${ICONS.menu}</button>
+            <div class="topbar-title">
+              <h2>${esc(pageMeta.title)}</h2>
+              <p>${esc(pageMeta.subtitle)}</p>
+            </div>
           </div>
           <div class="topbar-actions">
             ${store.db.supabaseConfig?.enabled

@@ -41,6 +41,7 @@ const state = {
   supaEmail: supaSync.session?.user?.email || '',
   supaSyncing: false,
   showSupaSetup: false,
+  mobileNavOpen: false,
 };
 
 function scheduleAutoSync() {
@@ -561,8 +562,21 @@ function bindEvents() {
       return;
     }
 
+    if (action === 'toggle-mobile-nav') {
+      state.mobileNavOpen = !state.mobileNavOpen;
+      render();
+      return;
+    }
+
+    if (action === 'close-mobile-nav') {
+      state.mobileNavOpen = false;
+      render();
+      return;
+    }
+
     if (action === 'nav') {
       state.route = btn.dataset.route;
+      state.mobileNavOpen = false;
       render();
       return;
     }
