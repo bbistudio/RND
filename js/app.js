@@ -574,6 +574,36 @@ function bindEvents() {
       return;
     }
 
+    if (action === 'delete-project') {
+      if (state.currentUser.role !== 'admin') return;
+      const proj = store.db.projects.find((p) => p.id === btn.dataset.id);
+      if (!proj) return;
+      const ok = window.confirm(`Hapus proyek "${proj.sku} — ${proj.productName}"? Tindakan ini tidak dapat dibatalkan.`);
+      if (!ok) return;
+
+      store.db.projects = store.db.projects.filter((p) => p.id !== proj.id);
+      if (state.activeProjectId === proj.id) {
+        state.activeProjectId = null;
+        state.route = 'projects';
+      }
+      if (state.costingProjectId === proj.id) {
+        state.costingProjectId = store.db.projects[0]?.id || null;
+      }
+      store.logAudit(state.currentUser, 'DELETE_PROJECT', 'project', proj.sku, `Menghapus kartu proyek ${proj.productName}`);
+      await store.saveDb();
+
+      if (store.db.supabaseConfig?.enabled && supaSync.session?.access_token) {
+        try {
+          await supaSync.deleteProject(store.db.supabaseConfig, proj.id);
+        } catch (err) {
+          console.warn('Hapus proyek di Supabase gagal:', err.message);
+        }
+      }
+      render();
+      showToast(`Proyek ${proj.sku} berhasil dihapus.`, 'info');
+      return;
+    }
+
     if (action === 'open-new-project') {
       showNewProjectModal();
       return;

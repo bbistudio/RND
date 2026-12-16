@@ -393,6 +393,11 @@ create policy "Update non-approved projects or Admin approve"
     or (public.current_user_role() in ('rnd', 'costing') and status <> 'approved')
   );
 
+drop policy if exists "Admin delete projects" on public.projects;
+create policy "Admin delete projects"
+  on public.projects for delete
+  using (public.current_user_role() = 'admin');
+
 -- Costing Summary (Hidden from R&D)
 drop policy if exists "Admin, Costing, Sales (approved) read costing summary" on public.project_costing_summary;
 create policy "Admin, Costing, Sales (approved) read costing summary"

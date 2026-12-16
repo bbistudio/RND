@@ -202,6 +202,13 @@ export class SupabaseSync {
     return rows;
   }
 
+  async deleteProject(cfg, projectId) {
+    if (!this.session?.access_token || !cfg?.enabled) return;
+    await this.request(cfg, `/rest/v1/projects?id=eq.${encodeURIComponent(projectId)}`, {
+      method: 'DELETE',
+    });
+  }
+
   async pushAll(store) {
     if (!this.session?.access_token) {
       throw new Error('Silakan klik "Masuk Supabase" terlebih dahulu pada bagian Login Supabase Auth di bawah.');

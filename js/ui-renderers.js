@@ -465,8 +465,13 @@ export function renderProjectsList(state, store) {
                     <td class="num">${formatNum(calc.quantities.totalPipeBatang, 2)}</td>
                     <td class="num">${formatNum(calc.quantities.totalWeavingGrossKg, 2)}</td>
                   `}
-                  <td>
-                    <button type="button" class="btn btn-sm btn-primary" data-action="open-project" data-id="${esc(p.id)}">Buka</button>
+                  <td style="white-space:nowrap;">
+                    <div style="display:flex;gap:6px;align-items:center;">
+                      <button type="button" class="btn btn-sm btn-primary" data-action="open-project" data-id="${esc(p.id)}">Buka</button>
+                      ${state.currentUser.role === 'admin' ? `
+                        <button type="button" class="btn btn-sm btn-danger" data-action="delete-project" data-id="${esc(p.id)}">Hapus</button>
+                      ` : ''}
+                    </div>
                   </td>
                 </tr>
               `;
