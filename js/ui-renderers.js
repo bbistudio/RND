@@ -181,6 +181,9 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
             </div>
           </div>
           <div class="topbar-actions">
+            ${state.canInstallApp ? `
+              <button type="button" class="btn btn-sm btn-emerald" data-action="install-pwa">${ICONS.download} Install App</button>
+            ` : ''}
             ${store.db.supabaseConfig?.enabled
               ? `<span class="badge ${state.supaAuthed ? 'badge-emerald' : 'badge-amber'}">${state.supaSyncing ? 'Menyinkronkan...' : (state.supaAuthed ? 'Supabase Terhubung' : 'Supabase Belum Login')}</span>`
               : ''}

@@ -42,7 +42,29 @@ const state = {
   supaSyncing: false,
   showSupaSetup: false,
   mobileNavOpen: false,
+  canInstallApp: false,
 };
+
+let deferredInstallPrompt = null;
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  state.canInstallApp = true;
+  if (state.currentUser) render();
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  state.canInstallApp = false;
+  if (state.currentUser) render();
+  showToast('BBI Cost Studio berhasil diinstal!', 'success');
+});
 
 function scheduleAutoSync() {
   const cfg = store.db?.supabaseConfig;
@@ -571,6 +593,18 @@ function bindEvents() {
     if (action === 'close-mobile-nav') {
       state.mobileNavOpen = false;
       render();
+      return;
+    }
+
+    if (action === 'install-pwa') {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice?.outcome === 'accepted') {
+        deferredInstallPrompt = null;
+        state.canInstallApp = false;
+        render();
+      }
       return;
     }
 
