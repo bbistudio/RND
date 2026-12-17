@@ -26,12 +26,16 @@ const SESSION_KEY = 'bbi_cost_studio_session_v1';
 const store = new DataStore();
 const supaSync = new SupabaseSync();
 let autoSyncTimer = null;
+let realtimePullTimer = null;
+let fallbackPollTimer = null;
+let pendingRealtimeRender = false;
 
 const state = {
   currentUser: null,
   adminUnlocked: false,
   route: 'dashboard',
   activeProjectId: null,
+  projectViewStage: null,
   costingProjectId: null,
   projectSearch: '',
   projectStageFilter: 'all',
@@ -40,6 +44,7 @@ const state = {
   supaAuthed: Boolean(supaSync.session?.access_token),
   supaEmail: supaSync.session?.user?.email || '',
   supaSyncing: false,
+  supaRealtimeConnected: false,
   showSupaSetup: false,
   mobileNavOpen: false,
   canInstallApp: false,
@@ -66,6 +71,29 @@ window.addEventListener('appinstalled', () => {
   showToast('BBI Cost Studio berhasil diinstal!', 'success');
 });
 
+function updateSyncBadge() {
+  const badge = document.getElementById('sync-status-badge');
+  if (!badge) return;
+  badge.className = `badge ${state.supaAuthed ? 'badge-emerald' : 'badge-amber'}`;
+  if (state.supaSyncing) {
+    badge.innerHTML = '<span class="sync-dot syncing"></span>Menyinkronkan...';
+  } else if (state.supaAuthed) {
+    badge.innerHTML = state.supaRealtimeConnected
+      ? '<span class="sync-dot live"></span>Realtime Aktif'
+      : '<span class="sync-dot"></span>Supabase Terhubung';
+  } else {
+    badge.textContent = 'Supabase Belum Login';
+  }
+}
+
+function isUserTypingInForm() {
+  const active = document.activeElement;
+  if (!active) return false;
+  if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) return false;
+  if (active.dataset?.action === 'filter-projects-search' || active.dataset?.action === 'search-material') return false;
+  return Boolean(active.closest('#app'));
+}
+
 function scheduleAutoSync() {
   const cfg = store.db?.supabaseConfig;
   if (!cfg?.enabled || !cfg?.autoSync || !supaSync.session?.access_token) return;
@@ -73,14 +101,101 @@ function scheduleAutoSync() {
   autoSyncTimer = setTimeout(async () => {
     try {
       state.supaSyncing = true;
+      updateSyncBadge();
       await supaSync.pushAll(store);
       state.supaSyncing = false;
-      render();
+      updateSyncBadge();
     } catch (err) {
       state.supaSyncing = false;
+      updateSyncBadge();
       console.warn('Auto-sync Supabase gagal:', err.message);
     }
-  }, 1500);
+  }, 900);
+}
+
+async function pullRealtimeUpdate(showNotice = false) {
+  const cfg = store.db?.supabaseConfig;
+  if (!cfg?.enabled || !supaSync.session?.access_token) return;
+  if (state.supaSyncing) return;
+  try {
+    state.supaSyncing = true;
+    updateSyncBadge();
+    const res = await supaSync.pullAll(store);
+    state.supaSyncing = false;
+    updateSyncBadge();
+    if (res.changed) {
+      if (isUserTypingInForm()) {
+        pendingRealtimeRender = true;
+      } else {
+        render();
+      }
+      if (showNotice) {
+        showToast('Data tersinkronisasi realtime.', 'info');
+      }
+    }
+  } catch (err) {
+    state.supaSyncing = false;
+    updateSyncBadge();
+    console.warn('Realtime pull gagal:', err.message);
+  }
+}
+
+function setupSupabaseAuthHooks() {
+  supaSync.onSessionChange = (sess) => {
+    state.supaAuthed = Boolean(sess?.access_token);
+    state.supaEmail = sess?.user?.email || '';
+    if (!state.supaAuthed) state.supaRealtimeConnected = false;
+    updateSyncBadge();
+  };
+
+  supaSync.onNeedReauth = async () => {
+    const cfg = store.db?.supabaseConfig;
+    if (!cfg?.enabled) return false;
+    const adminUser = state.adminUnlocked
+      ? (store.db?.users?.find((u) => u.role === 'admin') || null)
+      : null;
+    if (!adminUser?.email || !adminUser?.pin) return false;
+    try {
+      const session = await supaSync.signIn(cfg, adminUser.email, adminUser.pin);
+      state.supaAuthed = true;
+      state.supaEmail = session.user.email;
+      return true;
+    } catch {
+      return false;
+    }
+  };
+}
+
+function startRealtimeSync() {
+  setupSupabaseAuthHooks();
+  const cfg = store.db?.supabaseConfig;
+  if (!cfg?.enabled || !supaSync.session?.access_token) {
+    supaSync.disconnectRealtime();
+    state.supaRealtimeConnected = false;
+    updateSyncBadge();
+    return;
+  }
+
+  supaSync.connectRealtime(cfg, {
+    onStatus: (connected) => {
+      state.supaRealtimeConnected = connected;
+      updateSyncBadge();
+    },
+    onRemoteChange: () => {
+      clearTimeout(realtimePullTimer);
+      realtimePullTimer = setTimeout(() => {
+        pullRealtimeUpdate(true);
+      }, 300);
+    },
+  });
+
+  if (!fallbackPollTimer) {
+    fallbackPollTimer = setInterval(() => {
+      if (document.visibilityState === 'visible' && supaSync.session?.access_token && store.db?.supabaseConfig?.enabled) {
+        pullRealtimeUpdate(false);
+      }
+    }, 15000);
+  }
 }
 
 function showToast(message, type = 'info') {
@@ -552,6 +667,163 @@ function showNewTaskModal() {
   );
 }
 
+function applyFieldToProject(proj, el) {
+  if (!proj || !el || !el.dataset) return false;
+  if (!proj.bom || typeof proj.bom !== 'object') proj.bom = {};
+
+  if (el.dataset.projField) {
+    const f = el.dataset.projField;
+    proj[f] = ['dimL', 'dimW', 'dimH'].includes(f) ? Number(el.value) || 0 : el.value;
+    return true;
+  }
+  if (el.dataset.bomFrameMeta) {
+    const field = el.dataset.bomFrameMeta;
+    proj.bom[field] = field === 'tyrusQty' ? Math.max(0, Number(el.value) || 0) : el.value;
+    return true;
+  }
+  if (el.dataset.bomFrame !== undefined) {
+    const idx = Number(el.dataset.bomFrame);
+    const item = proj.bom.frames?.[idx];
+    if (item) item[el.dataset.field] = Number(el.value) || 0;
+    return true;
+  }
+  if (el.dataset.bomWeavmat !== undefined) {
+    const idx = Number(el.dataset.bomWeavmat);
+    const item = proj.bom.weavingMaterials?.[idx];
+    const field = el.dataset.field;
+    if (item) {
+      if (field === 'materialId') {
+        const master = store.materials.weaving.find((w) => w.id === el.value);
+        item.materialId = el.value;
+        if (master) {
+          item.category = master.category;
+          item.name = master.name;
+          item.unitPrice = master.price;
+        }
+      } else {
+        item[field] = Number(el.value) || 0;
+      }
+    }
+    return true;
+  }
+  if (el.dataset.bomWeavlabor !== undefined) {
+    const idx = Number(el.dataset.bomWeavlabor);
+    const item = proj.bom.weavingLabors?.[idx];
+    const field = el.dataset.field;
+    if (item) {
+      item[field] = ['qty', 'manualTariff'].includes(field) ? Number(el.value) || 0 : el.value;
+    }
+    return true;
+  }
+  if (el.dataset.bomAcc !== undefined) {
+    const idx = Number(el.dataset.bomAcc);
+    const item = proj.bom.accessories?.[idx];
+    const field = el.dataset.field;
+    if (item) {
+      if (field === 'materialId') {
+        item.materialId = el.value;
+        if (el.value !== 'custom') {
+          const master = store.materials.accessories.find((a) => a.id === el.value);
+          if (master) {
+            item.code = master.code;
+            item.description = master.description;
+            item.unit = master.unit;
+            item.unitPrice = master.price;
+          }
+        } else {
+          item.code = 'CUSTOM';
+        }
+      } else if (field === 'description') {
+        item.description = el.value;
+      } else {
+        item[field] = Number(el.value) || 0;
+      }
+    }
+    return true;
+  }
+  if (el.dataset.bomCoating) {
+    const f = el.dataset.bomCoating;
+    if (!proj.bom.coating) proj.bom.coating = { type: 'std_full_weaving', manualCost: 0, useGrossWeight: true };
+    proj.bom.coating[f] = f === 'manualCost' ? Number(el.value) || 0 : el.value;
+    return true;
+  }
+  if (el.dataset.bomPacking) {
+    if (!proj.bom.packing) proj.bom.packing = { tierId: 'kursi', customCost: 0 };
+    proj.bom.packing.tierId = el.value;
+    return true;
+  }
+  if (el.dataset.bomTeak !== undefined) {
+    const idx = Number(el.dataset.bomTeak);
+    const item = proj.bom.teakItems?.[idx];
+    const field = el.dataset.field;
+    if (item) {
+      item[field] = ['qty', 'woodMaterialCost', 'laborCost', 'finishingMaterialCost'].includes(field)
+        ? Number(el.value) || 0
+        : el.value;
+    }
+    return true;
+  }
+  if (el.dataset.qcCheck) {
+    if (!proj.bom.qcChecklist) proj.bom.qcChecklist = {};
+    proj.bom.qcChecklist[el.dataset.qcCheck] = Boolean(el.checked);
+    return true;
+  }
+  if (el.dataset.qcNotes) {
+    proj.bom.qcNotes = el.value;
+    return true;
+  }
+  if (el.dataset.costingField) {
+    if (!proj.costing) proj.costing = {};
+    proj.costing[el.dataset.costingField] = Number(el.value) || 0;
+    return true;
+  }
+  return false;
+}
+
+function flushActiveProjectInputs() {
+  const proj = getActiveProject();
+  if (!proj) return null;
+  const app = document.getElementById('app');
+  if (!app) return proj;
+  const fields = app.querySelectorAll(
+    '[data-proj-field], [data-bom-frame-meta], [data-bom-frame], [data-bom-weavmat], [data-bom-weavlabor], [data-bom-acc], [data-bom-coating], [data-bom-packing], [data-bom-teak], [data-qc-check], [data-qc-notes], [data-costing-field]'
+  );
+  fields.forEach((el) => {
+    if (el.dataset.costingId && el.dataset.costingId !== proj.id) return;
+    applyFieldToProject(proj, el);
+  });
+  return proj;
+}
+
+async function saveProjectAndSyncNow(proj, auditAction = null, auditMsg = null) {
+  if (!proj) return;
+  proj.sku = String(proj.sku || '').trim() || `SKU-${Date.now().toString().slice(-5)}`;
+  proj.updatedAt = new Date().toISOString();
+  if (auditAction) {
+    store.logAudit(state.currentUser, auditAction, 'project', proj.sku, auditMsg || '');
+  }
+  clearTimeout(autoSyncTimer);
+  await store.saveDb({ skipSync: true });
+
+  const cfg = store.db?.supabaseConfig;
+  if (cfg?.enabled && supaSync.session?.access_token) {
+    try {
+      state.supaSyncing = true;
+      updateSyncBadge();
+      await supaSync.pushAll(store);
+      state.supaSyncing = false;
+      updateSyncBadge();
+      return { synced: true };
+    } catch (err) {
+      state.supaSyncing = false;
+      updateSyncBadge();
+      console.warn('Sync Supabase saat simpan gagal:', err.message);
+      return { synced: false, error: err.message };
+    }
+  }
+  return { synced: false };
+}
+
 // ---------------------------------------------------------------------------
 // Event Wiring
 // ---------------------------------------------------------------------------
@@ -617,6 +889,7 @@ function bindEvents() {
 
     if (action === 'open-project') {
       state.activeProjectId = btn.dataset.id;
+      state.projectViewStage = null;
       state.route = 'project_detail';
       render();
       return;
@@ -629,21 +902,35 @@ function bindEvents() {
       const ok = window.confirm(`Hapus proyek "${proj.sku} — ${proj.productName}"? Tindakan ini tidak dapat dibatalkan.`);
       if (!ok) return;
 
+      clearTimeout(autoSyncTimer);
       store.db.projects = store.db.projects.filter((p) => p.id !== proj.id);
+      if (!Array.isArray(store.db.pendingDeletes)) store.db.pendingDeletes = [];
+      if (!store.db.pendingDeletes.includes(proj.id)) {
+        store.db.pendingDeletes.push(proj.id);
+      }
       if (state.activeProjectId === proj.id) {
         state.activeProjectId = null;
+        state.projectViewStage = null;
         state.route = 'projects';
       }
       if (state.costingProjectId === proj.id) {
         state.costingProjectId = store.db.projects[0]?.id || null;
       }
       store.logAudit(state.currentUser, 'DELETE_PROJECT', 'project', proj.sku, `Menghapus kartu proyek ${proj.productName}`);
-      await store.saveDb();
+      await store.saveDb({ skipSync: true });
 
       if (store.db.supabaseConfig?.enabled && supaSync.session?.access_token) {
         try {
+          state.supaSyncing = true;
+          updateSyncBadge();
           await supaSync.deleteProject(store.db.supabaseConfig, proj.id);
+          store.db.pendingDeletes = store.db.pendingDeletes.filter((id) => id !== proj.id);
+          await store.saveDb({ skipSync: true });
+          state.supaSyncing = false;
+          updateSyncBadge();
         } catch (err) {
+          state.supaSyncing = false;
+          updateSyncBadge();
           console.warn('Hapus proyek di Supabase gagal:', err.message);
         }
       }
@@ -657,14 +944,94 @@ function bindEvents() {
       return;
     }
 
+    if (action === 'preview-stage') {
+      state.projectViewStage = Math.min(5, Math.max(1, Number(btn.dataset.stage) || 1));
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     if (action === 'set-stage') {
-      const proj = store.db.projects.find((p) => p.id === btn.dataset.id);
+      const proj = flushActiveProjectInputs() || store.db.projects.find((p) => p.id === btn.dataset.id);
       if (proj) {
-        proj.rndStage = Number(btn.dataset.stage);
-        proj.updatedAt = new Date().toISOString();
-        await store.saveDb();
+        const nextStage = Math.min(5, Math.max(1, Number(btn.dataset.stage) || 1));
+        if (nextStage === 5 && proj.status !== 'approved' && state.currentUser.role !== 'admin') {
+          showToast('Tahap 5 hanya bisa dibuka setelah Approval Admin/Owner.', 'info');
+          return;
+        }
+        proj.rndStage = nextStage;
+        if (nextStage === 4 && proj.status === 'pending') {
+          proj.status = 'waiting_owner_approval';
+        }
+        await saveProjectAndSyncNow(proj);
         render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
+      return;
+    }
+
+    if (action === 'save-project-detail') {
+      const proj = flushActiveProjectInputs() || store.db.projects.find((p) => p.id === btn.dataset.id);
+      if (!proj) return;
+      const syncRes = await saveProjectAndSyncNow(proj, 'SAVE_PROJECT', `Menyimpan data proyek & BOM (Tahap ${proj.rndStage}).`);
+      render();
+      showToast(
+        syncRes.synced
+          ? `Proyek ${proj.sku} berhasil disimpan & tersinkronisasi realtime!`
+          : `Proyek ${proj.sku} berhasil disimpan.`,
+        'success'
+      );
+      return;
+    }
+
+    if (action === 'stage-back') {
+      const proj = flushActiveProjectInputs() || store.db.projects.find((p) => p.id === btn.dataset.id);
+      if (!proj) return;
+      const target = Math.max(1, (Number(btn.dataset.stage) || (Number(proj.rndStage) - 1)));
+      proj.rndStage = target;
+      if (target < 4 && proj.status === 'waiting_owner_approval') {
+        proj.status = 'pending';
+      }
+      await saveProjectAndSyncNow(proj);
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    if (action === 'stage-next') {
+      const proj = flushActiveProjectInputs() || store.db.projects.find((p) => p.id === btn.dataset.id);
+      if (!proj) return;
+      const current = Math.min(5, Math.max(1, Number(proj.rndStage) || 1));
+      const next = Math.min(5, current + 1);
+      if (next === 5) {
+        if (state.currentUser.role !== 'admin') {
+          showToast('Hanya Admin / Owner yang dapat menyetujui & lanjut ke Tahap 5.', 'error');
+          return;
+        }
+        proj.rndStage = 5;
+        proj.status = 'approved';
+        proj.approvedBy = state.currentUser.name;
+        proj.approvedAt = new Date().toISOString();
+        await saveProjectAndSyncNow(proj, 'APPROVE_PROJECT', 'Owner menyetujui & Admin mengunci status Approved.');
+        render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        showToast(`Proyek ${proj.sku} resmi Approved & masuk Tahap 5!`, 'success');
+        return;
+      }
+
+      proj.rndStage = next;
+      if (next === 4 && proj.status === 'pending') {
+        proj.status = 'waiting_owner_approval';
+      }
+      const syncRes = await saveProjectAndSyncNow(proj, 'ADVANCE_STAGE', `Lanjut ke Tahap ${next}.`);
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast(
+        syncRes.synced
+          ? `Disimpan & lanjut ke Tahap ${next} (Realtime synced).`
+          : `Disimpan & lanjut ke Tahap ${next}.`,
+        'success'
+      );
       return;
     }
 
@@ -729,7 +1096,7 @@ function bindEvents() {
 
     // BOM Add/Delete actions
     if (action === 'add-bom-frame') {
-      const proj = getActiveProject();
+      const proj = flushActiveProjectInputs() || getActiveProject();
       if (!proj) return;
       proj.bom.frames.push({
         id: `f_${Date.now()}`,
@@ -742,13 +1109,14 @@ function bindEvents() {
         manualNetWeightKg: 0,
         wastePct: 8,
       });
+      proj.updatedAt = new Date().toISOString();
       await store.saveDb();
       render();
       return;
     }
 
     if (action === 'add-bom-weaving-mat') {
-      const proj = getActiveProject();
+      const proj = flushActiveProjectInputs() || getActiveProject();
       if (!proj) return;
       proj.bom.weavingMaterials.push({
         id: `wm_${Date.now()}`,
@@ -761,13 +1129,14 @@ function bindEvents() {
         layers: 1,
         unitPrice: 0,
       });
+      proj.updatedAt = new Date().toISOString();
       await store.saveDb();
       render();
       return;
     }
 
     if (action === 'add-bom-weaving-labor') {
-      const proj = getActiveProject();
+      const proj = flushActiveProjectInputs() || getActiveProject();
       if (!proj) return;
       proj.bom.weavingLabors.push({
         id: `wl_${Date.now()}`,
@@ -777,13 +1146,14 @@ function bindEvents() {
         manualTariff: 0,
         notes: '',
       });
+      proj.updatedAt = new Date().toISOString();
       await store.saveDb();
       render();
       return;
     }
 
     if (action === 'add-bom-acc') {
-      const proj = getActiveProject();
+      const proj = flushActiveProjectInputs() || getActiveProject();
       if (!proj) return;
       proj.bom.accessories.push({
         id: `acc_${Date.now()}`,
@@ -794,13 +1164,14 @@ function bindEvents() {
         qty: 1,
         unitPrice: 0,
       });
+      proj.updatedAt = new Date().toISOString();
       await store.saveDb();
       render();
       return;
     }
 
     if (action === 'add-bom-teak') {
-      const proj = getActiveProject();
+      const proj = flushActiveProjectInputs() || getActiveProject();
       if (!proj) return;
       proj.bom.teakItems.push({
         id: `tk_${Date.now()}`,
@@ -811,18 +1182,20 @@ function bindEvents() {
         laborCost: 0,
         finishingMaterialCost: 0,
       });
+      proj.updatedAt = new Date().toISOString();
       await store.saveDb();
       render();
       return;
     }
 
     if (action === 'del-bom-item') {
-      const proj = getActiveProject();
+      const proj = flushActiveProjectInputs() || getActiveProject();
       if (!proj) return;
       const group = btn.dataset.group;
       const idx = Number(btn.dataset.idx);
       if (Array.isArray(proj.bom[group])) {
         proj.bom[group].splice(idx, 1);
+        proj.updatedAt = new Date().toISOString();
         await store.saveDb();
         render();
       }
@@ -944,6 +1317,7 @@ function bindEvents() {
       state.showSupaSetup = false;
       store.logAudit(state.currentUser, 'UPDATE_SUPABASE_CFG', 'settings', 'supabase', { enabled: Boolean(url && anonKey), autoSync });
       await store.saveDb();
+      startRealtimeSync();
       render();
       showToast('Konfigurasi Supabase disimpan.', 'success');
       return;
@@ -977,8 +1351,10 @@ function bindEvents() {
         const session = await supaSync.signIn(store.db.supabaseConfig, email, pass);
         state.supaAuthed = true;
         state.supaEmail = session.user.email;
+        await supaSync.smartInitialSync(store);
+        startRealtimeSync();
         render();
-        showToast(`Login Supabase berhasil (${session.user.email}).`, 'success');
+        showToast(`Login Supabase berhasil (${session.user.email}) & Realtime Aktif!`, 'success');
       } catch (err) {
         showToast(`Login Supabase gagal: ${err.message}`, 'error');
       }
@@ -1000,6 +1376,7 @@ function bindEvents() {
         } else {
           state.supaAuthed = true;
           state.supaEmail = res.user.email;
+          startRealtimeSync();
           render();
           showToast(`Akun Supabase terdaftar & login (${res.user.email}).`, 'success');
         }
@@ -1013,6 +1390,7 @@ function bindEvents() {
       supaSync.signOut();
       state.supaAuthed = false;
       state.supaEmail = '';
+      state.supaRealtimeConnected = false;
       render();
       showToast('Keluar dari Supabase Auth.', 'info');
       return;
@@ -1021,7 +1399,7 @@ function bindEvents() {
     if (action === 'sync-push-supabase') {
       if (state.currentUser.role !== 'admin') return;
       state.supaSyncing = true;
-      render();
+      updateSyncBadge();
       try {
         if (!supaSync.session?.access_token) {
           const email = document.getElementById('supa-auth-email')?.value.trim() || '';
@@ -1030,11 +1408,12 @@ function bindEvents() {
             const session = await supaSync.signIn(store.db.supabaseConfig, email, pass);
             state.supaAuthed = true;
             state.supaEmail = session.user.email;
+            startRealtimeSync();
           }
         }
         const stats = await supaSync.pushAll(store);
         store.logAudit(state.currentUser, 'SUPABASE_PUSH', 'database', 'all', stats);
-        await store.saveDb();
+        await store.saveDb({ skipSync: true });
         state.supaSyncing = false;
         render();
         showToast(`Push ke Supabase berhasil (${stats.projects} proyek, ${stats.accessories + stats.pipes + stats.weaving} material).`, 'success');
@@ -1049,11 +1428,11 @@ function bindEvents() {
     if (action === 'sync-pull-supabase') {
       if (state.currentUser.role !== 'admin') return;
       state.supaSyncing = true;
-      render();
+      updateSyncBadge();
       try {
         const stats = await supaSync.pullAll(store);
         store.logAudit(state.currentUser, 'SUPABASE_PULL', 'database', 'all', stats);
-        await store.saveDb();
+        await store.saveDb({ skipSync: true });
         state.supaSyncing = false;
         render();
         showToast(`Pull dari Supabase berhasil (${stats.projects} proyek & 3 CSV lokal diperbarui).`, 'success');
@@ -1256,7 +1635,18 @@ function bindEvents() {
     if (el.dataset.costingField) {
       const proj = store.db.projects.find((p) => p.id === el.dataset.costingId);
       if (!proj) return;
-      proj.costing[el.dataset.costingField] = Number(el.value) || 0;
+      applyFieldToProject(proj, el);
+      proj.updatedAt = new Date().toISOString();
+      await store.saveDb();
+      render();
+      return;
+    }
+
+    // Stage 3 QC Checklist & Notes
+    if (el.dataset.qcCheck || el.dataset.qcNotes) {
+      const proj = getActiveProject();
+      if (!proj) return;
+      applyFieldToProject(proj, el);
       proj.updatedAt = new Date().toISOString();
       await store.saveDb();
       render();
@@ -1309,6 +1699,17 @@ function bindEvents() {
     }
   });
 
+  app.addEventListener('focusout', () => {
+    if (pendingRealtimeRender) {
+      setTimeout(() => {
+        if (pendingRealtimeRender && !isUserTypingInForm()) {
+          pendingRealtimeRender = false;
+          render();
+        }
+      }, 150);
+    }
+  });
+
   app.addEventListener('input', (e) => {
     const el = e.target;
     if (el.dataset?.comboType && !el.disabled) {
@@ -1320,11 +1721,21 @@ function bindEvents() {
       render();
       const restored = app.querySelector('[data-action="filter-projects-search"]');
       if (restored) { restored.focus(); restored.setSelectionRange(el.value.length, el.value.length); }
-    } else if (el.dataset.action === 'search-material') {
+      return;
+    }
+    if (el.dataset.action === 'search-material') {
       state.materialSearch = el.value;
       render();
       const restored = app.querySelector('[data-action="search-material"]');
       if (restored) { restored.focus(); restored.setSelectionRange(el.value.length, el.value.length); }
+      return;
+    }
+    // Live in-memory sync on input without wiping focus
+    const proj = el.dataset?.costingId
+      ? store.db.projects.find((p) => p.id === el.dataset.costingId)
+      : getActiveProject();
+    if (proj && applyFieldToProject(proj, el)) {
+      proj.updatedAt = new Date().toISOString();
     }
   });
 
@@ -1396,7 +1807,13 @@ function bindEvents() {
           const session = await supaSync.signIn(store.db.supabaseConfig, email, pin);
           state.supaAuthed = true;
           state.supaEmail = session.user.email;
-          showToast('Masuk sebagai Admin & otomatis terhubung ke Supabase!', 'success');
+          try {
+            await supaSync.smartInitialSync(store);
+          } catch (syncErr) {
+            console.warn('Initial sync gagal:', syncErr.message);
+          }
+          startRealtimeSync();
+          showToast('Masuk sebagai Admin & Realtime Sync Supabase aktif!', 'success');
         } catch (err) {
           showToast(`Masuk sebagai Admin (Supabase Auth belum tersambung: ${err.message})`, 'info');
         }
@@ -1506,6 +1923,8 @@ function bindEvents() {
           coating: { type: 'std_full_weaving', manualCost: 0, useGrossWeight: true },
           teakItems: [],
           packing: { tierId: 'kursi', customCost: 0 },
+          qcChecklist: {},
+          qcNotes: '',
         },
         costing: {
           targetMarginPct: store.db.masterSettings.defaultMarginPct,
@@ -1520,6 +1939,7 @@ function bindEvents() {
       closeModal();
       // Auto-open BOM Builder per PRD Section 3B!
       state.activeProjectId = newProj.id;
+      state.projectViewStage = null;
       state.route = 'project_detail';
       render();
       showToast(`Kartu ${newProj.sku} dibuat. Lembar BOM dibuka otomatis.`, 'success');
@@ -1644,8 +2064,47 @@ async function bootstrap() {
     state.currentUser = null;
     state.adminUnlocked = false;
   }
+
   bindEvents();
+  setupSupabaseAuthHooks();
   render();
+
+  if (store.db.supabaseConfig?.enabled && (supaSync.session?.access_token || state.adminUnlocked)) {
+    try {
+      const valid = await supaSync.ensureValidSession(store.db.supabaseConfig);
+      state.supaAuthed = Boolean(valid?.access_token);
+      state.supaEmail = valid?.user?.email || '';
+      if (valid?.access_token) {
+        await supaSync.smartInitialSync(store);
+        startRealtimeSync();
+        render();
+      }
+    } catch (err) {
+      console.warn('Bootstrap Supabase sync gagal:', err.message);
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && store.db.supabaseConfig?.enabled && supaSync.session?.access_token) {
+      supaSync.ensureValidSession(store.db.supabaseConfig).then((valid) => {
+        if (valid?.access_token) {
+          startRealtimeSync();
+          pullRealtimeUpdate(false);
+        }
+      });
+    }
+  });
+
+  window.addEventListener('online', () => {
+    if (store.db.supabaseConfig?.enabled && supaSync.session?.access_token) {
+      supaSync.ensureValidSession(store.db.supabaseConfig).then((valid) => {
+        if (valid?.access_token) {
+          startRealtimeSync();
+          supaSync.smartInitialSync(store).then(() => render()).catch(() => {});
+        }
+      });
+    }
+  });
 }
 
 bootstrap().catch((err) => {

@@ -185,7 +185,7 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
               <button type="button" class="btn btn-sm btn-emerald" data-action="install-pwa">${ICONS.download} Install App</button>
             ` : ''}
             ${store.db.supabaseConfig?.enabled
-              ? `<span class="badge ${state.supaAuthed ? 'badge-emerald' : 'badge-amber'}">${state.supaSyncing ? 'Menyinkronkan...' : (state.supaAuthed ? 'Supabase Terhubung' : 'Supabase Belum Login')}</span>`
+              ? `<span id="sync-status-badge" class="badge ${state.supaAuthed ? 'badge-emerald' : 'badge-amber'}">${state.supaSyncing ? '<span class="sync-dot syncing"></span>Menyinkronkan...' : (state.supaAuthed ? (state.supaRealtimeConnected ? '<span class="sync-dot live"></span>Realtime Aktif' : '<span class="sync-dot"></span>Supabase Terhubung') : 'Supabase Belum Login')}</span>`
               : ''}
             <select class="select" style="width:auto;min-height:32px;padding:4px 10px;font-size:12.5px;font-weight:600;" data-action="switch-role" title="Ganti Peran Aktif">
               ${switchableUsers.map((u) => `
@@ -492,8 +492,39 @@ export function renderProjectsList(state, store) {
 }
 
 // ---------------------------------------------------------------------------
-// Project Detail & BOM Builder (7 Components + Teak Comparator + Approval)
+// Project Detail & 5-Stage R&D Workflow (Distinct Views + Back/Save/Next)
 // ---------------------------------------------------------------------------
+const QC_CHECKLIST_ITEMS = [
+  { key: 'frameStrength', label: 'Kekuatan Konstruksi, Sambungan & Pengelasan Rangka' },
+  { key: 'weavingQuality', label: 'Kerapihan, Motif & Ketegangan Anyaman / Rope' },
+  { key: 'coatingFinishing', label: 'Kualitas Finishing (Powder Coating / Teak Wood)' },
+  { key: 'dimensionAccuracy', label: 'Kesesuaian Dimensi (L×W×H) & Kelengkapan Aksesoris' },
+  { key: 'loadTest', label: 'Uji Beban Fisik, Ergonomi & Stabilitas Produk' },
+];
+
+const STAGE_THEME_META = {
+  1: {
+    badge: 'Tahap 1 • Konsep',
+    desc: 'Tentukan identitas SKU, dimensi target (L×W×H), foto referensi, sketsa re-design, dan catatan konsep awal.',
+  },
+  2: {
+    badge: 'Tahap 2 • Sampel & BOM',
+    desc: 'Susun Bill of Materials 7 komponen (Rangka, Anyaman, Ongkos Anyam, Aksesoris, Coating, Teak, Packing) dan simpan proyek.',
+  },
+  3: {
+    badge: 'Tahap 3 • Uji Kualitas & Revisi',
+    desc: 'Verifikasi sampel fisik workshop, centang checklist QC, dan catat revisi sebelum diajukan ke Costing & Owner.',
+  },
+  4: {
+    badge: 'Tahap 4 • Finalisasi HPP & Approval',
+    desc: 'Tinjau struktur biaya 7 komponen, simulasi margin Ex-Work/FOB, cetak form pengajuan Owner, dan kunci approval.',
+  },
+  5: {
+    badge: 'Tahap 5 • Serah Terima Produksi',
+    desc: 'Dokumen final spesifikasi teknis, kebutuhan bahan bersih/kotor, dan kartu produk siap produksi & sales.',
+  },
+};
+
 export function renderProjectDetail(state, store) {
   const project = store.db.projects.find((p) => p.id === state.activeProjectId);
   if (!project) {
@@ -503,110 +534,173 @@ export function renderProjectDetail(state, store) {
   const user = state.currentUser;
   const roleMeta = getEffectiveRoleMeta(user);
   const isLocked = project.status === 'approved';
-  const canEdit = roleMeta.canEditBom && (!isLocked || user.role === 'admin');
+  const canEdit = roleMeta.canEditBom && !isLocked;
+  const canEditCostingInStage4 = roleMeta.canEditCosting && !isLocked;
   const calc = calculateProjectCosting(project);
   const rates = project.rateSnapshot || store.db.masterSettings;
 
-  // Similar wooden/teak projects for comparator (PRD Section 3B)
+  const actualStage = Math.min(5, Math.max(1, Number(project.rndStage) || 1));
+  const activeStage = canEdit
+    ? actualStage
+    : Math.min(5, Math.max(1, Number(state.projectViewStage || actualStage)));
+  const stageObj = RND_STAGES.find((s) => s.stage === activeStage) || RND_STAGES[0];
+  const stageMeta = STAGE_THEME_META[activeStage] || STAGE_THEME_META[1];
+
   const similarTeak = store.db.projects
     .filter((p) => p.id !== project.id && (p.bom?.teakItems?.length > 0 || p.category === 'Wooden'))
     .slice(0, 4);
 
-  return `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
-      <button type="button" class="btn" data-action="nav" data-route="projects">&larr; Daftar Proyek</button>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" class="btn" data-action="export-jpeg" data-id="${esc(project.id)}">Download Kartu (.JPEG)</button>
-        <button type="button" class="btn" data-action="print-workshop" data-id="${esc(project.id)}">Cetak Spec Workshop (.PDF)</button>
-        ${roleMeta.canSeePrices ? `
-          <button type="button" class="btn" data-action="print-approval" data-id="${esc(project.id)}">Cetak Form Approval Owner</button>
-        ` : ''}
-        ${!isLocked && roleMeta.canEditBom && project.status !== 'waiting_owner_approval' ? `
-          <button type="button" class="btn btn-primary" data-action="submit-for-approval" data-id="${esc(project.id)}">Ajukan Approval Owner (Tahap 4)</button>
-        ` : ''}
-        ${!isLocked && roleMeta.canApprove ? `
-          <button type="button" class="btn btn-emerald" data-action="approve-project" data-id="${esc(project.id)}">Approve &amp; Kunci Proyek (Tahap 5)</button>
-        ` : ''}
-        ${isLocked && user.role === 'admin' ? `
-          <button type="button" class="btn btn-danger" data-action="unlock-project" data-id="${esc(project.id)}">Buka Kunci (Admin)</button>
-        ` : ''}
+  const qcChecklist = project.bom?.qcChecklist || {};
+  const qcCheckedCount = QC_CHECKLIST_ITEMS.filter((it) => Boolean(qcChecklist[it.key])).length;
+
+  const renderStageNavFooter = () => {
+    const hasBack = activeStage > 1;
+    const hasNext = activeStage < 5;
+    const canAdvanceStage = canEdit && hasNext && (activeStage < 4 || roleMeta.canApprove);
+    const nextStageObj = RND_STAGES.find((s) => s.stage === activeStage + 1);
+    const prevStageObj = RND_STAGES.find((s) => s.stage === activeStage - 1);
+
+    return `
+      <div class="stage-nav-bar">
+        <div class="stage-nav-left">
+          ${hasBack ? `
+            <button type="button" class="btn" data-action="${canEdit ? 'stage-back' : 'preview-stage'}" data-id="${esc(project.id)}" data-stage="${activeStage - 1}">
+              &larr; Kembali (${esc(prevStageObj?.short || `Tahap ${activeStage - 1}`)})
+            </button>
+          ` : `
+            <button type="button" class="btn" data-action="nav" data-route="projects">&larr; Daftar Proyek</button>
+          `}
+        </div>
+
+        <div class="stage-nav-right">
+          ${(canEdit || (canEditCostingInStage4 && activeStage === 4)) ? `
+            <button type="button" class="btn ${activeStage === 2 ? 'btn-emerald' : ''}" data-action="save-project-detail" data-id="${esc(project.id)}">
+              ${ICONS.check} Simpan Proyek${activeStage === 2 ? ' (Tahap 2)' : ''}
+            </button>
+          ` : ''}
+
+          ${canEdit && activeStage === 4 && !roleMeta.canApprove ? `
+            <span class="badge badge-amber">Menunggu Approval &amp; Kunci oleh Admin / Owner</span>
+          ` : ''}
+
+          ${canAdvanceStage ? `
+            <button type="button" class="btn btn-primary" data-action="stage-next" data-id="${esc(project.id)}">
+              ${activeStage === 4
+                ? `Approve &amp; Lanjut Tahap 5 &rarr;`
+                : `Simpan &amp; Next (${esc(nextStageObj?.short || `Tahap ${activeStage + 1}`)}) &rarr;`}
+            </button>
+          ` : (!canEdit && hasNext ? `
+            <button type="button" class="btn btn-primary" data-action="preview-stage" data-id="${esc(project.id)}" data-stage="${activeStage + 1}">
+              Lihat ${esc(nextStageObj?.short || `Tahap ${activeStage + 1}`)} &rarr;
+            </button>
+          ` : '')}
+        </div>
       </div>
-    </div>
+    `;
+  };
 
-    ${isLocked ? `
-      <div class="alert alert-success">
-        <div><strong>Proyek Approved &amp; Terkunci:</strong> Disetujui oleh <strong>${esc(project.approvedBy || 'Admin')}</strong>. Snapshot tarif &amp; BOM terkunci sebagai single source of truth bagi Sales &amp; Produksi.</div>
-      </div>
-    ` : ''}
-
-    <!-- 5-Stage R&D Stepper -->
-    <div class="stage-stepper">
-      ${RND_STAGES.map((st) => {
-        const cls = Number(project.rndStage) > st.stage ? 'done' : Number(project.rndStage) === st.stage ? 'current' : '';
-        return `
-          <button type="button" class="stage-step ${cls}" ${canEdit ? `data-action="set-stage" data-id="${esc(project.id)}" data-stage="${st.stage}"` : 'disabled'}>
-            <small>Tahap ${st.stage}</small>
-            <strong>${esc(st.title)}</strong>
-          </button>
-        `;
-      }).join('')}
-    </div>
-
-    <!-- Header Card: Metadata & Photos -->
-    <div class="card" style="margin-bottom:16px;">
-      <div class="grid-2">
-        <div>
-          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
-            <h3 style="font-size:20px;">${esc(project.sku)} — ${esc(project.productName)}</h3>
+  // --- TAHAP 1 VIEW: Inisiasi & Desain Konsep ---
+  const renderStage1 = () => {
+    const volCbm = ((Number(project.dimL) || 0) * (Number(project.dimW) || 0) * (Number(project.dimH) || 0)) / 1000000;
+    return `
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Identitas &amp; Konsep Produk</h3>
+              <p class="card-subtitle">Lengkapi SKU, nama produk, kategori material, dan dimensi awal.</p>
+            </div>
             ${statusBadge(project.status)}
           </div>
-          <div class="form-grid">
+          <div class="form-grid" style="margin-bottom:12px;">
             <div class="field">
-              <label>SKU</label>
+              <label>SKU Produk *</label>
               <input class="input" value="${esc(project.sku)}" ${canEdit ? '' : 'disabled'} data-proj-field="sku" />
             </div>
             <div class="field">
-              <label>Nama Produk</label>
+              <label>Nama Produk *</label>
               <input class="input" value="${esc(project.productName)}" ${canEdit ? '' : 'disabled'} data-proj-field="productName" />
             </div>
             <div class="field">
-              <label>Kategori Utama</label>
+              <label>Kategori Material Utama</label>
               <select class="select" ${canEdit ? '' : 'disabled'} data-proj-field="category">
                 ${['Synthetic Rattan', 'Rope', 'Wooden'].map((c) => `<option value="${c}" ${project.category === c ? 'selected' : ''}>${c}</option>`).join('')}
               </select>
             </div>
-            <div class="field">
-              <label>Dimensi L × W × H (cm)</label>
-              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
-                <input type="number" class="input" value="${project.dimL}" ${canEdit ? '' : 'disabled'} data-proj-field="dimL" placeholder="L" />
-                <input type="number" class="input" value="${project.dimW}" ${canEdit ? '' : 'disabled'} data-proj-field="dimW" placeholder="W" />
-                <input type="number" class="input" value="${project.dimH}" ${canEdit ? '' : 'disabled'} data-proj-field="dimH" placeholder="H" />
-              </div>
-            </div>
           </div>
-          <div class="field" style="margin-top:10px;">
-            <label>Catatan R&amp;D / Revisi Workshop</label>
-            <textarea class="textarea" ${canEdit ? '' : 'disabled'} data-proj-field="notes">${esc(project.notes || '')}</textarea>
+
+          <div class="form-grid" style="margin-bottom:12px;">
+            <div class="field"><label>Panjang L (cm)</label><input type="number" class="input" value="${project.dimL}" ${canEdit ? '' : 'disabled'} data-proj-field="dimL" /></div>
+            <div class="field"><label>Lebar W (cm)</label><input type="number" class="input" value="${project.dimW}" ${canEdit ? '' : 'disabled'} data-proj-field="dimW" /></div>
+            <div class="field"><label>Tinggi H (cm)</label><input type="number" class="input" value="${project.dimH}" ${canEdit ? '' : 'disabled'} data-proj-field="dimH" /></div>
+          </div>
+
+          <div class="bento-cell" style="margin-bottom:12px;">
+            <small>Estimasi Volume Dimensi (Box)</small>
+            <strong class="num">${project.dimL} × ${project.dimW} × ${project.dimH} cm (${formatNum(volCbm, 3)} m³)</strong>
+          </div>
+
+          <div class="field">
+            <label>Catatan Konsep Awal &amp; Arahan Desain</label>
+            <textarea class="textarea" style="min-height:110px;" ${canEdit ? '' : 'disabled'} data-proj-field="notes" placeholder="Tuliskan konsep bentuk, ergonomi, referensi buyer, atau target konstruksi...">${esc(project.notes || '')}</textarea>
           </div>
         </div>
 
-        <div class="grid-2">
-          <div class="field">
-            <label>Foto Referensi (.jpeg/.jpg/.png)</label>
-            <div class="project-thumb" style="height:150px;border:1px dashed #cbd5e1;border-radius:10px;">
-              ${project.refImageUrl ? `<img src="${esc(project.refImageUrl)}" alt="Referensi"/>` : '<span>Belum ada gambar</span>'}
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Studio Foto Referensi &amp; Re-Design</h3>
+              <p class="card-subtitle">Foto otomatis dikompresi agar sinkron di PC dan Smartphone.</p>
             </div>
-            ${canEdit ? `<input type="file" accept="image/*" class="input" data-action="upload-proj-img" data-field="refImageUrl" data-id="${esc(project.id)}" />` : ''}
           </div>
-          <div class="field">
-            <label>Foto Hasil Re-Design (.jpg/.png)</label>
-            <div class="project-thumb" style="height:150px;border:1px dashed #cbd5e1;border-radius:10px;">
-              ${project.redesignImageUrl ? `<img src="${esc(project.redesignImageUrl)}" alt="Re-Design"/>` : '<span>Belum ada gambar</span>'}
+          <div class="grid-2">
+            <div class="field">
+              <label>Foto Referensi (.jpeg/.jpg/.png)</label>
+              <div class="project-thumb stage1-photo-box">
+                ${project.refImageUrl ? `<img src="${esc(project.refImageUrl)}" alt="Referensi"/>` : '<span>Belum ada gambar referensi</span>'}
+              </div>
+              ${canEdit ? `<input type="file" accept="image/*" class="input" data-action="upload-proj-img" data-field="refImageUrl" data-id="${esc(project.id)}" />` : ''}
             </div>
-            ${canEdit ? `<input type="file" accept="image/*" class="input" data-action="upload-proj-img" data-field="redesignImageUrl" data-id="${esc(project.id)}" />` : ''}
+            <div class="field">
+              <label>Foto Hasil Re-Design (.jpg/.png)</label>
+              <div class="project-thumb stage1-photo-box">
+                ${project.redesignImageUrl ? `<img src="${esc(project.redesignImageUrl)}" alt="Re-Design"/>` : '<span>Belum ada gambar re-design</span>'}
+              </div>
+              ${canEdit ? `<input type="file" accept="image/*" class="input" data-action="upload-proj-img" data-field="redesignImageUrl" data-id="${esc(project.id)}" />` : ''}
+            </div>
           </div>
         </div>
       </div>
+    `;
+  };
+
+  // --- TAHAP 2 VIEW: Pembuatan Sampel & BOM (7 Komponen + Save Project) ---
+  const renderStage2 = () => `
+    <div class="card stage2-summary-strip" style="margin-bottom:16px;">
+      <div class="stage2-summary-left">
+        <div class="stage2-mini-photos">
+          <div class="project-thumb">${project.refImageUrl ? `<img src="${esc(project.refImageUrl)}" alt="Ref"/>` : '<span>Ref</span>'}</div>
+          <div class="project-thumb">${project.redesignImageUrl ? `<img src="${esc(project.redesignImageUrl)}" alt="Redesign"/>` : '<span>Redesign</span>'}</div>
+        </div>
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:17px;">${esc(project.sku)} — ${esc(project.productName)}</strong>
+            ${statusBadge(project.status)}
+          </div>
+          <div style="font-size:12.5px;color:var(--muted);margin-top:3px;">
+            ${esc(project.category)} &bull; ${project.dimL}×${project.dimW}×${project.dimH} cm &bull;
+            Rangka: <strong>${calc.components[1].items.length}</strong> &bull;
+            Anyaman: <strong>${calc.components[2].items.length}</strong> &bull;
+            Aksesoris: <strong>${calc.components[4].items.length}</strong> &bull;
+            Packing: <strong>${esc(calc.components[7].tierLabel)}</strong>
+          </div>
+        </div>
+      </div>
+      ${canEdit ? `
+        <button type="button" class="btn btn-emerald" data-action="save-project-detail" data-id="${esc(project.id)}">
+          ${ICONS.check} Simpan Proyek
+        </button>
+      ` : ''}
     </div>
 
     ${roleMeta.canSeePrices ? `
@@ -634,7 +728,7 @@ export function renderProjectDetail(state, store) {
       </div>
     ` : `
       <div class="alert alert-info">
-        <div><strong>Antarmuka R&amp;D (Tanpa Tampilan Harga):</strong> Anda menyusun spesifikasi teknis, dimensi, berat bersih/kotor, batang pipa (600cm), luas anyaman, dan kebutuhan aksesoris. Perhitungan nominal rupiah &amp; margin otomatis dilakukan di modul Costing.</div>
+        <div><strong>Antarmuka R&amp;D (Tanpa Tampilan Harga):</strong> Anda menyusun spesifikasi teknis, dimensi, berat bersih/kotor, batang pipa (600cm), luas anyaman, dan kebutuhan aksesoris. Tekan <strong>Simpan Proyek</strong> setelah mengisi komponen.</div>
       </div>
     `}
 
@@ -1011,6 +1105,371 @@ export function renderProjectDetail(state, store) {
         </div>
       </div>
     </div>
+  `;
+
+  // --- TAHAP 3 VIEW: Uji Kualitas & Revisi Workshop ---
+  const renderStage3 = () => `
+    <div class="grid-2" style="margin-bottom:16px;">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Checklist Uji Kualitas Sampel (QC)</h3>
+            <p class="card-subtitle">Pastikan seluruh poin uji fisik &amp; dimensi telah diverifikasi sebelum finalisasi HPP.</p>
+          </div>
+          <span class="badge ${qcCheckedCount === QC_CHECKLIST_ITEMS.length ? 'badge-emerald' : 'badge-amber'} num">${qcCheckedCount} / ${QC_CHECKLIST_ITEMS.length} Lulus</span>
+        </div>
+
+        <div class="qc-checklist">
+          ${QC_CHECKLIST_ITEMS.map((item) => `
+            <label class="qc-item ${qcChecklist[item.key] ? 'checked' : ''}">
+              <input type="checkbox" ${qcChecklist[item.key] ? 'checked' : ''} ${canEdit ? '' : 'disabled'} data-qc-check="${esc(item.key)}" />
+              <span>${esc(item.label)}</span>
+            </label>
+          `).join('')}
+        </div>
+
+        <div class="field" style="margin-top:14px;">
+          <label>Catatan Uji Kualitas &amp; Revisi Workshop</label>
+          <textarea class="textarea" style="min-height:96px;" ${canEdit ? '' : 'disabled'} data-qc-notes="true" placeholder="Catat hasil uji beban, perubahan ukuran pipa, atau revisi anyaman...">${esc(project.bom?.qcNotes || '')}</textarea>
+        </div>
+
+        <div class="field" style="margin-top:10px;">
+          <label>Catatan Umum Produk</label>
+          <textarea class="textarea" ${canEdit ? '' : 'disabled'} data-proj-field="notes">${esc(project.notes || '')}</textarea>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Ringkasan Spesifikasi Workshop &amp; Sampel</h3>
+            <p class="card-subtitle">Verifikasi kebutuhan bahan hasil Tahap 2 &amp; dokumentasi foto.</p>
+          </div>
+          ${canEdit ? `<button type="button" class="btn btn-sm" data-action="stage-back" data-id="${esc(project.id)}" data-stage="2">Edit BOM</button>` : ''}
+        </div>
+
+        <div class="grid-2" style="margin-bottom:14px;">
+          <div class="project-thumb" style="height:130px;border:1px dashed #cbd5e1;border-radius:10px;">
+            ${project.refImageUrl ? `<img src="${esc(project.refImageUrl)}" alt="Referensi"/>` : '<span>Foto Referensi</span>'}
+          </div>
+          <div class="project-thumb" style="height:130px;border:1px dashed #cbd5e1;border-radius:10px;">
+            ${project.redesignImageUrl ? `<img src="${esc(project.redesignImageUrl)}" alt="Re-Design"/>` : '<span>Foto Re-Design</span>'}
+          </div>
+        </div>
+
+        <div class="project-bento-cells" style="padding:0;margin-bottom:14px;">
+          <div class="bento-cell">
+            <small>Total Pipa Rangka</small>
+            <strong class="num">${formatNum(calc.quantities.totalPipeBatang, 2)} Btg (${formatNum(calc.quantities.totalPipeGrossKg, 2)} kg)</strong>
+          </div>
+          <div class="bento-cell">
+            <small>Total Anyaman</small>
+            <strong class="num">${formatNum(calc.quantities.totalWeavingGrossKg, 2)} kg kotor</strong>
+          </div>
+          <div class="bento-cell">
+            <small>Konstruksi &amp; Tyrus</small>
+            <strong>${calc.components[1].frameConstruction === 'exposed' ? 'Exposed' : 'Full Weave'} &bull; ${calc.components[1].tyrusQty} pcs</strong>
+          </div>
+          <div class="bento-cell">
+            <small>Motif Anyaman</small>
+            <strong>${calc.components[3].items.map((x) => esc(x.motif)).join(', ') || '-'}</strong>
+          </div>
+          <div class="bento-cell">
+            <small>Aksesoris</small>
+            <strong class="num">${calc.components[4].items.length} jenis</strong>
+          </div>
+          <div class="bento-cell">
+            <small>Tier Packing</small>
+            <strong>${esc(calc.components[7].tierLabel)}</strong>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" data-action="print-workshop" data-id="${esc(project.id)}">${ICONS.printer} Cetak Spec Workshop (.PDF)</button>
+          <button type="button" class="btn btn-sm" data-action="export-jpeg" data-id="${esc(project.id)}">${ICONS.download} Download Kartu (.JPEG)</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // --- TAHAP 4 VIEW: Finalisasi HPP & Approval Owner ---
+  const renderStage4 = () => {
+    const maxComp = Math.max(1, ...Object.values(calc.components).map((c) => c.total));
+    return `
+      ${roleMeta.canSeePrices ? `
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">HPP Murni (1–7)</div>
+            <div class="kpi-value num">${formatIDR(calc.pureHpp)}</div>
+            <div class="kpi-sub">Total komponen material &amp; kerja</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Beban Produksi</div>
+            <div class="kpi-value num">${formatIDR(calc.overheadCost)}</div>
+            <div class="kpi-sub">Tier: ${esc(calc.overheadTierLabel)}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Total HPP Produksi</div>
+            <div class="kpi-value num">${formatIDR(calc.totalHpp)}</div>
+            <div class="kpi-sub">Ex-Work IDR: ${formatIDR(calc.exworkIdr)}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Harga FOB Final (USD)</div>
+            <div class="kpi-value num" style="color:var(--accent);">${formatUSD(calc.fobUsd)}</div>
+            <div class="kpi-sub">Ex-Work ${formatUSD(calc.exworkUsd)} + Add-on ${formatUSD(calc.fobAddonUsd)}</div>
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:16px;">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Struktur Biaya 7 Komponen</h3>
+                <p class="card-subtitle">Distribusi komponen pembentuk HPP dengan tarif snapshot proyek.</p>
+              </div>
+              ${!isLocked && canEditCostingInStage4 ? `
+                <button type="button" class="btn btn-sm" data-action="sync-project-snapshot" data-id="${esc(project.id)}">Tarik Tarif Terbaru</button>
+              ` : ''}
+            </div>
+            ${Object.values(calc.components).map((c) => {
+              const pct = Math.round((c.total / maxComp) * 100);
+              return `
+                <div class="cost-bar-row">
+                  <span>${esc(c.label)}</span>
+                  <div class="cost-bar-track"><div class="cost-bar-fill" style="width:${pct}%"></div></div>
+                  <strong class="num" style="text-align:right;">${formatIDR(c.total)}</strong>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Finalisasi Margin &amp; Pengajuan Owner</h3>
+                <p class="card-subtitle">Atur margin &amp; kurs final lalu cetak form tanda tangan fisik Owner.</p>
+              </div>
+              ${statusBadge(project.status)}
+            </div>
+
+            <div class="form-grid" style="margin-bottom:14px;">
+              <div class="field">
+                <label>Target Margin (%)</label>
+                <input type="number" step="0.5" min="0" max="90" class="input" value="${calc.targetMarginPct}" ${canEditCostingInStage4 ? '' : 'disabled'} data-costing-id="${esc(project.id)}" data-costing-field="targetMarginPct" />
+              </div>
+              <div class="field">
+                <label>Kurs Standar (IDR / USD)</label>
+                <input type="number" step="100" min="1000" class="input" value="${calc.exchangeRateUsd}" ${canEditCostingInStage4 ? '' : 'disabled'} data-costing-id="${esc(project.id)}" data-costing-field="exchangeRateUsd" />
+              </div>
+              <div class="field">
+                <label>FOB Add-on (USD / unit)</label>
+                <input type="number" step="0.5" min="0" class="input" value="${calc.fobAddonUsd}" ${canEditCostingInStage4 ? '' : 'disabled'} data-costing-id="${esc(project.id)}" data-costing-field="fobAddonUsd" />
+              </div>
+            </div>
+
+            <div class="project-price-strip" style="grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
+              <div><small>Ex-Work (IDR)</small><strong class="num">${formatIDR(calc.exworkIdr)}</strong></div>
+              <div><small>Profit Kotor / Unit</small><strong class="num" style="color:#059669;">${formatIDR(calc.grossProfitIdr)}</strong></div>
+              <div><small>Ex-Work (USD)</small><strong class="num">${formatUSD(calc.exworkUsd)}</strong></div>
+              <div><small>FOB Final (USD)</small><strong class="num" style="color:var(--accent);">${formatUSD(calc.fobUsd)}</strong></div>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn" data-action="print-approval" data-id="${esc(project.id)}">${ICONS.printer} Cetak Form Approval Owner</button>
+              ${!isLocked && roleMeta.canApprove ? `
+                <button type="button" class="btn btn-emerald" data-action="approve-project" data-id="${esc(project.id)}">${ICONS.check} Approve &amp; Kunci Proyek</button>
+              ` : ''}
+            </div>
+          </div>
+        </div>
+      ` : `
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Status Finalisasi HPP &amp; Approval Owner</h3>
+              <p class="card-subtitle">Antarmuka R&amp;D: nominal harga dan margin dikelola oleh Tim Costing &amp; Admin.</p>
+            </div>
+            ${statusBadge(project.status)}
+          </div>
+          <p style="color:var(--ink-secondary);margin-top:0;">
+            Spesifikasi teknis untuk <strong>${esc(project.sku)} — ${esc(project.productName)}</strong> sudah berada pada tahap finalisasi HPP &amp; persetujuan Owner.
+          </p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn" data-action="print-workshop" data-id="${esc(project.id)}">${ICONS.printer} Cetak Spec Workshop</button>
+            <button type="button" class="btn" data-action="export-jpeg" data-id="${esc(project.id)}">${ICONS.download} Download Kartu (.JPEG)</button>
+          </div>
+        </div>
+      `}
+    `;
+  };
+
+  // --- TAHAP 5 VIEW: Serah Terima ke Produksi ---
+  const renderStage5 = () => `
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Dossier Serah Terima Produksi — ${esc(project.sku)}</h3>
+          <p class="card-subtitle">
+            ${isLocked
+              ? `Resmi disetujui oleh <strong>${esc(project.approvedBy || 'Owner / Admin')}</strong>${project.approvedAt ? ` pada ${new Date(project.approvedAt).toLocaleString('id-ID')}` : ''}.`
+              : 'Proyek belum dikunci sebagai Approved. Admin dapat menyetujui & mengunci proyek agar menjadi Single Source of Truth.'}
+          </p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${statusBadge(project.status)}
+          ${!isLocked && roleMeta.canApprove ? `
+            <button type="button" class="btn btn-emerald btn-sm" data-action="approve-project" data-id="${esc(project.id)}">${ICONS.check} Approve &amp; Kunci</button>
+          ` : ''}
+          ${isLocked && user.role === 'admin' ? `
+            <button type="button" class="btn btn-danger btn-sm" data-action="unlock-project" data-id="${esc(project.id)}">Buka Kunci (Admin)</button>
+          ` : ''}
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div>
+          <div class="project-bento-cells" style="padding:0;">
+            <div class="bento-cell"><small>SKU / Kategori</small><strong>${esc(project.sku)} &bull; ${esc(project.category)}</strong></div>
+            <div class="bento-cell"><small>Nama Produk</small><strong>${esc(project.productName)}</strong></div>
+            <div class="bento-cell"><small>Dimensi (L×W×H)</small><strong class="num">${project.dimL} × ${project.dimW} × ${project.dimH} cm</strong></div>
+            <div class="bento-cell"><small>Konstruksi Rangka</small><strong>${calc.components[1].frameConstruction === 'exposed' ? 'Exposed' : 'Full Weave'} (Tyrus ${calc.components[1].tyrusQty} pcs)</strong></div>
+            <div class="bento-cell"><small>Total Pipa</small><strong class="num">${formatNum(calc.quantities.totalPipeBatang, 2)} Btg (${formatNum(calc.quantities.totalPipeGrossKg, 2)} kg)</strong></div>
+            <div class="bento-cell"><small>Total Anyaman</small><strong class="num">${formatNum(calc.quantities.totalWeavingGrossKg, 2)} kg kotor</strong></div>
+          </div>
+
+          ${roleMeta.canSeePrices ? `
+            <div class="project-price-strip" style="margin-top:12px;">
+              <div><small>Total HPP</small><strong class="num">${formatIDR(calc.totalHpp)}</strong></div>
+              <div><small>Ex-Work (USD)</small><strong class="num">${formatUSD(calc.exworkUsd)}</strong></div>
+              <div><small>FOB Final (USD)</small><strong class="num" style="color:var(--accent);">${formatUSD(calc.fobUsd)}</strong></div>
+            </div>
+          ` : ''}
+        </div>
+
+        <div class="grid-2">
+          <div class="project-thumb" style="height:170px;border:1px solid var(--line);border-radius:12px;">
+            ${project.refImageUrl ? `<img src="${esc(project.refImageUrl)}" alt="Referensi"/>` : '<span>Foto Referensi</span>'}
+          </div>
+          <div class="project-thumb" style="height:170px;border:1px solid var(--line);border-radius:12px;">
+            ${project.redesignImageUrl ? `<img src="${esc(project.redesignImageUrl)}" alt="Re-Design"/>` : '<span>Foto Re-Design</span>'}
+          </div>
+        </div>
+      </div>
+
+      <div class="table-wrap" style="margin-bottom:14px;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Komponen</th>
+              <th>Ringkasan Spesifikasi Bahan</th>
+              ${roleMeta.canSeePrices ? '<th class="num">Total Biaya</th>' : ''}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. Rangka Pipa</strong></td>
+              <td>${calc.components[1].items.map((f) => `${esc(f.code || f.description)} (${f.lengthCm} cm / ${formatNum(f.grossWeightKg, 2)} kg)`).join(', ') || '-'}</td>
+              ${roleMeta.canSeePrices ? `<td class="num"><strong>${formatIDR(calc.components[1].total)}</strong></td>` : ''}
+            </tr>
+            <tr>
+              <td><strong>2. Material Anyaman</strong></td>
+              <td>${calc.components[2].items.map((w) => `${esc(w.name)} (${formatNum(w.grossWeightKg, 2)} kg, ${w.areaM2 || 0} m²)`).join(', ') || '-'}</td>
+              ${roleMeta.canSeePrices ? `<td class="num"><strong>${formatIDR(calc.components[2].total)}</strong></td>` : ''}
+            </tr>
+            <tr>
+              <td><strong>3. Motif &amp; Ongkos Anyam</strong></td>
+              <td>${calc.components[3].items.map((wl) => `${esc(wl.motif)} (${esc(wl.laborType)}, qty ${wl.qty})`).join(', ') || '-'}</td>
+              ${roleMeta.canSeePrices ? `<td class="num"><strong>${formatIDR(calc.components[3].total)}</strong></td>` : ''}
+            </tr>
+            <tr>
+              <td><strong>4. Aksesoris &amp; Hardware</strong></td>
+              <td>${calc.components[4].items.map((a) => `${esc(a.description || a.code)} (${a.qty} ${esc(a.unit || 'Pcs')})`).join(', ') || '-'}</td>
+              ${roleMeta.canSeePrices ? `<td class="num"><strong>${formatIDR(calc.components[4].total)}</strong></td>` : ''}
+            </tr>
+            <tr>
+              <td><strong>5. Powder Coating</strong></td>
+              <td>${esc(project.bom?.coating?.type || 'none')} (${formatNum(calc.components[5].weightForCoating, 2)} kg)</td>
+              ${roleMeta.canSeePrices ? `<td class="num"><strong>${formatIDR(calc.components[5].total)}</strong></td>` : ''}
+            </tr>
+            <tr>
+              <td><strong>6. Wooden / Teak</strong></td>
+              <td>${calc.components[6].items.map((t) => `${esc(t.teakType)} — ${esc(t.description)} (qty ${t.qty})`).join(', ') || '-'}</td>
+              ${roleMeta.canSeePrices ? `<td class="num"><strong>${formatIDR(calc.components[6].total)}</strong></td>` : ''}
+            </tr>
+            <tr>
+              <td><strong>7. Packing</strong></td>
+              <td>${esc(calc.components[7].tierLabel)}</td>
+              ${roleMeta.canSeePrices ? `<td class="num"><strong>${formatIDR(calc.components[7].total)}</strong></td>` : ''}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary" data-action="export-jpeg" data-id="${esc(project.id)}">${ICONS.download} Download Kartu (.JPEG)</button>
+        <button type="button" class="btn" data-action="print-workshop" data-id="${esc(project.id)}">${ICONS.printer} Cetak Spec Workshop (.PDF)</button>
+        ${roleMeta.canSeePrices ? `<button type="button" class="btn" data-action="print-approval" data-id="${esc(project.id)}">${ICONS.printer} Cetak Form Approval Owner</button>` : ''}
+      </div>
+    </div>
+  `;
+
+  let stageContent = '';
+  if (activeStage === 1) stageContent = renderStage1();
+  else if (activeStage === 2) stageContent = renderStage2();
+  else if (activeStage === 3) stageContent = renderStage3();
+  else if (activeStage === 4) stageContent = renderStage4();
+  else stageContent = renderStage5();
+
+  return `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
+      <button type="button" class="btn" data-action="nav" data-route="projects">&larr; Daftar Proyek</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn" data-action="export-jpeg" data-id="${esc(project.id)}">${ICONS.download} Kartu (.JPEG)</button>
+        <button type="button" class="btn" data-action="print-workshop" data-id="${esc(project.id)}">${ICONS.printer} Spec Workshop</button>
+        ${roleMeta.canSeePrices ? `
+          <button type="button" class="btn" data-action="print-approval" data-id="${esc(project.id)}">${ICONS.printer} Form Approval</button>
+        ` : ''}
+        ${isLocked && user.role === 'admin' ? `
+          <button type="button" class="btn btn-danger" data-action="unlock-project" data-id="${esc(project.id)}">Buka Kunci (Admin)</button>
+        ` : ''}
+      </div>
+    </div>
+
+    ${isLocked ? `
+      <div class="alert alert-success">
+        <div><strong>Proyek Approved &amp; Terkunci:</strong> Disetujui oleh <strong>${esc(project.approvedBy || 'Admin')}</strong>. Snapshot tarif &amp; BOM terkunci sebagai single source of truth bagi Sales &amp; Produksi.</div>
+      </div>
+    ` : ''}
+
+    <!-- 5-Stage R&D Stepper -->
+    <div class="stage-stepper">
+      ${RND_STAGES.map((st) => {
+        const cls = activeStage > st.stage ? 'done' : activeStage === st.stage ? 'current' : '';
+        return `
+          <button type="button" class="stage-step ${cls}" data-action="${canEdit ? 'set-stage' : 'preview-stage'}" data-id="${esc(project.id)}" data-stage="${st.stage}">
+            <small>Tahap ${st.stage}</small>
+            <strong>${esc(st.title)}</strong>
+          </button>
+        `;
+      }).join('')}
+    </div>
+
+    <!-- Distinct Stage Hero Banner -->
+    <div class="stage-banner stage-theme-${activeStage}">
+      <div>
+        <span class="stage-banner-pill">${esc(stageMeta.badge)}</span>
+        <h3 style="margin-top:6px;">${esc(stageObj.title)}</h3>
+        <p>${esc(stageMeta.desc)}</p>
+      </div>
+      <div class="stage-banner-meta">
+        <div><strong>${esc(project.sku)}</strong> &bull; ${esc(project.productName)}</div>
+        <small>${canEdit ? 'Mode Edit Aktif' : 'Mode Review (Read-Only)'}</small>
+      </div>
+    </div>
+
+    ${stageContent}
+
+    ${renderStageNavFooter()}
   `;
 }
 

@@ -17,9 +17,17 @@ import {
   serializeWeavingCsv,
 } from './csv-parser.js';
 import { createDefaultMasterSettings, snapshotRates } from './hpp-engine.js';
+import { normalizeProjectBom } from './supabase-sync.js';
 
 const LS_DB_KEY = 'bbi_cost_studio_db_v1';
 const LS_CSV_PREFIX = 'bbi_cost_studio_csv_v1_';
+
+export const DEFAULT_SUPABASE_CONFIG = {
+  url: 'https://nfiyqkhwozxmuolmzuwg.supabase.co',
+  anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5maXlxa2h3b3p4bXVvbG16dXdnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyOTk5MTAsImV4cCI6MjExMjg3NTkxMH0.CKXe7PXfFNHnfO4YK0eKMbrdeP9EPujdOr1B9wmPGhs',
+  enabled: true,
+  autoSync: true,
+};
 
 export const DEFAULT_USERS = [
   { id: 'u_admin', email: 'wahyudidubali@gmail.com', name: 'Wahyu (Admin / Owner)', role: 'admin', pin: 'wahyudalu88' },
@@ -345,12 +353,8 @@ function createSeedDatabase() {
     bugReports: [],
     auditLogs: sampleAudit,
     users: DEFAULT_USERS,
-    supabaseConfig: {
-      url: 'https://nfiyqkhwozxmuolmzuwg.supabase.co',
-      anonKey: '',
-      enabled: false,
-      autoSync: true,
-    },
+    pendingDeletes: [],
+    supabaseConfig: { ...DEFAULT_SUPABASE_CONFIG },
   };
 }
 
@@ -509,9 +513,14 @@ export class DataStore {
     const def = createDefaultMasterSettings();
     this.db.masterSettings = { ...def, ...(this.db.masterSettings || {}) };
     if (!Array.isArray(this.db.projects)) this.db.projects = [];
+    this.db.projects = this.db.projects.map((p) => ({
+      ...p,
+      bom: normalizeProjectBom(p.bom, this.db.masterSettings),
+    }));
     if (!Array.isArray(this.db.tasks)) this.db.tasks = [];
     if (!Array.isArray(this.db.bugReports)) this.db.bugReports = [];
     if (!Array.isArray(this.db.auditLogs)) this.db.auditLogs = [];
+    if (!Array.isArray(this.db.pendingDeletes)) this.db.pendingDeletes = [];
     if (!Array.isArray(this.db.users) || !this.db.users.length) {
       this.db.users = DEFAULT_USERS;
     } else {
@@ -523,14 +532,18 @@ export class DataStore {
       }
     }
     if (!this.db.supabaseConfig) {
-      this.db.supabaseConfig = {
-        url: 'https://nfiyqkhwozxmuolmzuwg.supabase.co',
-        anonKey: '',
-        enabled: false,
-        autoSync: true,
-      };
-    } else if (!this.db.supabaseConfig.url) {
-      this.db.supabaseConfig.url = 'https://nfiyqkhwozxmuolmzuwg.supabase.co';
+      this.db.supabaseConfig = { ...DEFAULT_SUPABASE_CONFIG };
+    } else {
+      if (!this.db.supabaseConfig.url) {
+        this.db.supabaseConfig.url = DEFAULT_SUPABASE_CONFIG.url;
+      }
+      if (!this.db.supabaseConfig.anonKey) {
+        this.db.supabaseConfig.anonKey = DEFAULT_SUPABASE_CONFIG.anonKey;
+        this.db.supabaseConfig.enabled = true;
+      }
+      if (this.db.supabaseConfig.autoSync === undefined) {
+        this.db.supabaseConfig.autoSync = true;
+      }
     }
   }
 
@@ -549,19 +562,47 @@ export class DataStore {
   }
 
   async uploadImage(file) {
-    const dataUrl = await new Promise((resolve, reject) => {
+    const rawDataUrl = await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
       reader.onerror = reject;
       reader.readAsDataURL(file);
     });
 
-    if (this.serverAvailable) {
+    // Compress images to compact JPEG data URLs so photos sync seamlessly between PC & Smartphone
+    const compressedDataUrl = await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 960;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            const scale = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * scale);
+            height = Math.round(height * scale);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', 0.78));
+        } catch {
+          resolve(rawDataUrl);
+        }
+      };
+      img.onerror = () => resolve(rawDataUrl);
+      img.src = rawDataUrl;
+    });
+
+    if (this.serverAvailable && !this.db?.supabaseConfig?.enabled) {
       try {
         const res = await fetch('/api/upload', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ filename: file.name, dataUrl }),
+          body: JSON.stringify({ filename: file.name, dataUrl: compressedDataUrl }),
         });
         if (res.ok) {
           const json = await res.json();
@@ -571,7 +612,7 @@ export class DataStore {
         // fallback to compressed dataUrl
       }
     }
-    return dataUrl;
+    return compressedDataUrl;
   }
 
   logAudit(user, action, entityType, entityId, detail) {

@@ -1,10 +1,12 @@
 {
+  "id": "./",
   "name": "BBI Cost Studio R&D",
   "short_name": "BBI Studio",
   "description": "Aplikasi R&D, BOM 7 Komponen, dan Kalkulasi HPP Furniture BBI.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
   "orientation": "any",
   "background_color": "#ecf2ef",
   "theme_color": "#0f766e",

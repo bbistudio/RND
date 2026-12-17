@@ -470,3 +470,32 @@ create policy "Admin update audit_logs"
   on public.audit_logs for update
   using (public.current_user_role() = 'admin')
   with check (public.current_user_role() = 'admin');
+
+-- =============================================================================
+-- Enable Supabase Realtime Replication (postgres_changes)
+-- =============================================================================
+do $$
+declare
+  tbl text;
+  tables text[] := array[
+    'master_settings',
+    'materials_accessories',
+    'materials_pipes',
+    'materials_weaving',
+    'projects',
+    'project_bom_items',
+    'project_costing_summary',
+    'tasks',
+    'bug_reports',
+    'audit_logs'
+  ];
+begin
+  foreach tbl in array tables loop
+    begin
+      execute format('alter publication supabase_realtime add table public.%I', tbl);
+    exception
+      when duplicate_object then null;
+      when undefined_object then null;
+    end;
+  end loop;
+end $$;
