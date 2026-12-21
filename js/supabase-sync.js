@@ -1,12 +1,12 @@
 /**
- * BBI Cost Studio R&D — Supabase REST, Auth & Realtime Sync Engine
- * Zero-dependency client using Supabase Auth (/auth/v1), PostgREST (/rest/v1),
- * and Supabase Realtime WebSocket (/realtime/v1/websocket).
+ * BBI Cost Studio R&D — Supabase Direct REST & Realtime Sync Engine
+ * Single-login architecture: uses Supabase PostgREST (/rest/v1) and
+ * Realtime WebSocket (/realtime/v1/websocket) directly with the project Anon Key
+ * (no separate Supabase Auth login or JWT expiry).
  */
 
 import { calculateProjectCosting } from './hpp-engine.js';
 
-const SUPA_SESSION_KEY = 'bbi_supabase_session_v1';
 const CLIENT_ID_KEY = 'bbi_sync_client_id_v1';
 
 function getOrCreateClientId() {
@@ -30,7 +30,7 @@ function cloneJson(val, fallback) {
   }
 }
 
-export function normalizeProjectBom(rawBom = {}, fallbackMaster = {}) {
+export function normalizeProjectBom(rawBom = {}) {
   const b = rawBom && typeof rawBom === 'object' ? rawBom : {};
   const defCoating = { type: 'std_full_weaving', manualCost: 0, useGrossWeight: true };
   const defPacking = { tierId: 'kursi', customCost: 0 };
@@ -61,10 +61,8 @@ export function normalizeProjectBom(rawBom = {}, fallbackMaster = {}) {
 
 export class SupabaseSync {
   constructor() {
-    this.session = this.loadSession();
     this.clientId = getOrCreateClientId();
     this._queue = Promise.resolve();
-    this._refreshPromise = null;
     this._ws = null;
     this._wsHeartbeat = null;
     this._wsReconnectTimer = null;
@@ -74,38 +72,22 @@ export class SupabaseSync {
     this._realtimeCallbacks = null;
     this._realtimeShouldRun = false;
     this.realtimeConnected = false;
-    this.onSessionChange = null;
-    this.onNeedReauth = null;
-  }
-
-  loadSession() {
-    try {
-      const raw = localStorage.getItem(SUPA_SESSION_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  }
-
-  saveSession(session) {
-    this.session = session;
-    if (session) {
-      localStorage.setItem(SUPA_SESSION_KEY, JSON.stringify(session));
-    } else {
-      localStorage.removeItem(SUPA_SESSION_KEY);
-    }
-    this.onSessionChange?.(session);
+    // Clear any legacy Supabase Auth session key
+    try { localStorage.removeItem('bbi_supabase_session_v1'); } catch {}
   }
 
   normalizeUrl(url) {
     return String(url || '').trim().replace(/\/+$/, '');
   }
 
+  isReady(cfg) {
+    return Boolean(cfg?.enabled && this.normalizeUrl(cfg?.url) && String(cfg?.anonKey || '').trim());
+  }
+
   headers(cfg, extra = {}) {
-    const token = this.session?.access_token || cfg.anonKey;
     return {
       apikey: cfg.anonKey,
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${cfg.anonKey}`,
       'Content-Type': 'application/json',
       ...extra,
     };
@@ -121,108 +103,10 @@ export class SupabaseSync {
     return next;
   }
 
-  _getTokenExpiryMs(session) {
-    if (!session?.access_token) return 0;
-    try {
-      const payloadPart = session.access_token.split('.')[1];
-      if (payloadPart) {
-        const b64 = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
-        const parsed = JSON.parse(atob(b64));
-        if (parsed?.exp) return Number(parsed.exp) * 1000;
-      }
-    } catch {
-      // ignore malformed jwt
-    }
-    return Number(session.expires_at) || 0;
-  }
-
-  async ensureValidSession(cfg, forceRefresh = false) {
-    if (!this.session?.access_token) {
-      if (this.onNeedReauth) {
-        return await this._runSingleFlightRefresh(async () => {
-          const ok = await this.onNeedReauth();
-          return ok ? this.session : null;
-        });
-      }
-      return null;
-    }
-    const expiresAt = this._getTokenExpiryMs(this.session);
-    const needsRefresh = forceRefresh || (expiresAt > 0 && Date.now() >= expiresAt - 60000);
-    if (!needsRefresh) return this.session;
-
-    return await this._runSingleFlightRefresh(async () => {
-      // Re-check inside lock in case another caller just refreshed
-      if (!forceRefresh && this.session?.access_token) {
-        const latestExp = this._getTokenExpiryMs(this.session);
-        if (latestExp > 0 && Date.now() < latestExp - 60000) {
-          return this.session;
-        }
-      }
-
-      const base = this.normalizeUrl(cfg?.url);
-      if (base && cfg?.anonKey && this.session?.refresh_token) {
-        try {
-          const res = await fetch(`${base}/auth/v1/token?grant_type=refresh_token`, {
-            method: 'POST',
-            headers: {
-              apikey: cfg.anonKey,
-              Authorization: `Bearer ${cfg.anonKey}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ refresh_token: this.session.refresh_token }),
-          });
-          if (res.ok) {
-            const data = await res.json();
-            const updated = {
-              ...this.session,
-              access_token: data.access_token,
-              refresh_token: data.refresh_token || this.session.refresh_token,
-              expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000,
-            };
-            this.saveSession(updated);
-            this._sendRealtimeAccessToken(updated.access_token);
-            return updated;
-          }
-        } catch {
-          // fall through to reauth callback
-        }
-      }
-
-      // Refresh token expired/rotated: try automatic Admin re-auth if registered
-      if (this.onNeedReauth) {
-        try {
-          const reauthed = await this.onNeedReauth();
-          if (reauthed && this.session?.access_token) {
-            this._sendRealtimeAccessToken(this.session.access_token);
-            return this.session;
-          }
-        } catch {
-          // ignore
-        }
-      }
-
-      this.saveSession(null);
-      return null;
-    });
-  }
-
-  _runSingleFlightRefresh(fn) {
-    if (this._refreshPromise) return this._refreshPromise;
-    this._refreshPromise = Promise.resolve()
-      .then(fn)
-      .finally(() => {
-        this._refreshPromise = null;
-      });
-    return this._refreshPromise;
-  }
-
-  async request(cfg, path, options = {}, _retried = false) {
-    const base = this.normalizeUrl(cfg.url);
-    if (!base || !cfg.anonKey) {
+  async request(cfg, path, options = {}) {
+    const base = this.normalizeUrl(cfg?.url);
+    if (!base || !cfg?.anonKey) {
       throw new Error('URL Project dan Anon Key Supabase belum diisi.');
-    }
-    if (!options.skipSessionCheck) {
-      await this.ensureValidSession(cfg, false);
     }
     const res = await fetch(`${base}${path}`, {
       ...options,
@@ -235,85 +119,16 @@ export class SupabaseSync {
     } catch {
       json = text;
     }
-    const errMsg = String(json?.message || json?.error_description || json?.msg || json?.error || '');
-    const isJwtIssue = res.status === 401 || /jwt\s*expired|invalid\s*jwt/i.test(errMsg);
-
-    if (isJwtIssue && !_retried && !options.skipSessionCheck) {
-      const refreshed = await this.ensureValidSession(cfg, true);
-      if (refreshed?.access_token) {
-        return this.request(cfg, path, options, true);
-      }
-    }
     if (!res.ok) {
-      const msg = errMsg || `HTTP ${res.status}`;
+      const msg = json?.message || json?.error_description || json?.msg || json?.error || `HTTP ${res.status}`;
       throw new Error(msg);
     }
     return json;
   }
 
-  async signIn(cfg, email, password) {
-    const data = await this.request(cfg, '/auth/v1/token?grant_type=password', {
-      method: 'POST',
-      skipSessionCheck: true,
-      body: JSON.stringify({ email, password }),
-    });
-    let profile = null;
-    try {
-      const rows = await this.request(
-        cfg,
-        `/rest/v1/users_profile?id=eq.${encodeURIComponent(data.user.id)}&select=*`,
-        {
-          skipSessionCheck: true,
-          headers: { Authorization: `Bearer ${data.access_token}` },
-        }
-      );
-      profile = Array.isArray(rows) ? rows[0] : null;
-    } catch {
-      // profile optional if RLS not yet seeded
-    }
-    const session = {
-      access_token: data.access_token,
-      refresh_token: data.refresh_token,
-      expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000,
-      user: {
-        id: data.user.id,
-        email: data.user.email,
-        name: profile?.full_name || data.user.email,
-        role: profile?.role || 'admin',
-      },
-    };
-    this.saveSession(session);
-    return session;
-  }
-
-  async signUp(cfg, email, password) {
-    const data = await this.request(cfg, '/auth/v1/signup', {
-      method: 'POST',
-      skipSessionCheck: true,
-      body: JSON.stringify({
-        email,
-        password,
-        data: { full_name: email.split('@')[0], role: 'admin' },
-      }),
-    });
-    if (data.access_token) {
-      return await this.signIn(cfg, email, password);
-    }
-    return { needsEmailConfirm: true, user: data.user };
-  }
-
-  signOut() {
-    this.disconnectRealtime();
-    this.saveSession(null);
-  }
-
   async testConnection(cfg) {
     await this.request(cfg, '/rest/v1/master_settings?select=id&limit=1', { method: 'GET' });
-    return {
-      ok: true,
-      authenticated: Boolean(this.session?.access_token),
-      userEmail: this.session?.user?.email || null,
-    };
+    return { ok: true };
   }
 
   async upsertRows(cfg, table, rows, onConflict = 'id', preferResolution = 'merge-duplicates') {
@@ -391,7 +206,7 @@ export class SupabaseSync {
 
   async deleteProject(cfg, projectId) {
     return this.runExclusive(async () => {
-      if (!this.session?.access_token || !cfg?.enabled) return false;
+      if (!this.isReady(cfg)) return false;
       await this.request(cfg, `/rest/v1/projects?id=eq.${encodeURIComponent(projectId)}`, {
         method: 'DELETE',
       });
@@ -405,7 +220,7 @@ export class SupabaseSync {
       frameConstruction: p.frame_construction || 'full_weave',
       tyrusQty: Number(p.tyrus_qty) || 0,
       ...(p.bom_json || {}),
-    }, masterSettings);
+    });
     return {
       id: p.id,
       sku: p.sku,
@@ -414,13 +229,13 @@ export class SupabaseSync {
       dimL: Number(p.dim_l) || 0,
       dimW: Number(p.dim_w) || 0,
       dimH: Number(p.dim_h) || 0,
-      rndStage: Number(p.rnd_stage) || 1,
+      rndStage: Math.min(4, Math.max(1, Number(p.rnd_stage) || 1)),
       status: p.status || 'pending',
       refImageUrl: p.ref_image_url || '',
       redesignImageUrl: p.redesign_image_url || '',
       notes: p.notes || '',
       rateSnapshot: p.rate_snapshot_json || cloneJson(masterSettings, {}),
-      createdBy: p.created_by_name || 'Supabase User',
+      createdBy: p.created_by_name || 'Admin',
       approvedBy: p.approved_by_name || null,
       approvedAt: p.approved_at || null,
       createdAt: p.created_at,
@@ -435,7 +250,7 @@ export class SupabaseSync {
   }
 
   _buildLocalProjectRow(p, ms) {
-    const bom = normalizeProjectBom(p.bom, ms);
+    const bom = normalizeProjectBom(p.bom);
     p.bom = bom;
     const calc = calculateProjectCosting(p);
     return {
@@ -447,7 +262,7 @@ export class SupabaseSync {
         dim_l: Number(p.dimL) || 0,
         dim_w: Number(p.dimW) || 0,
         dim_h: Number(p.dimH) || 0,
-        rnd_stage: Number(p.rndStage) || 1,
+        rnd_stage: Math.min(4, Math.max(1, Number(p.rndStage) || 1)),
         status: p.status || 'pending',
         frame_construction: calc.components[1].frameConstruction,
         tyrus_qty: calc.components[1].tyrusQty,
@@ -479,17 +294,41 @@ export class SupabaseSync {
     };
   }
 
+  /**
+   * Fast single-project sync so editing BOM / changing stage is instant and lightweight.
+   */
+  async pushProject(store, project) {
+    return this.runExclusive(async () => {
+      const cfg = store.db.supabaseConfig;
+      if (!this.isReady(cfg) || !project) return false;
+      const ms = store.db.masterSettings;
+      const built = this._buildLocalProjectRow(project, ms);
+      await this.upsertRows(cfg, 'projects', [built.projectRow], 'id');
+      await this.upsertRows(cfg, 'project_costing_summary', [built.costingRow], 'project_id');
+      await this.request(cfg, `/rest/v1/project_bom_items?project_id=eq.${encodeURIComponent(project.id)}`, {
+        method: 'DELETE',
+      });
+      const bomRows = this.buildBomItemRows(project, built.calc);
+      await this.upsertRows(cfg, 'project_bom_items', bomRows, 'id');
+      cfg.lastSyncAt = new Date().toISOString();
+      cfg.lastSyncDirection = 'push';
+      await store.saveDb({ skipSync: true });
+      this.sendRealtimePing('project_update', { projectId: project.id });
+      return true;
+    });
+  }
+
   async pushAll(store) {
     return this.runExclusive(() => this._pushAllInternal(store));
   }
 
   async _pushAllInternal(store) {
     const cfg = store.db.supabaseConfig;
-    await this.ensureValidSession(cfg, false);
-    if (!this.session?.access_token) {
-      throw new Error('Silakan login Admin atau masuk Supabase terlebih dahulu.');
+    if (!this.isReady(cfg)) {
+      throw new Error('Konfigurasi URL & Anon Key Supabase belum lengkap.');
     }
     const ms = store.db.masterSettings;
+    const adminUser = (store.db.users || []).find((u) => u.id === 'u_admin' || u.role === 'admin');
 
     // Flush any queued offline project deletions first
     const pendingDeletes = Array.isArray(store.db.pendingDeletes) ? [...store.db.pendingDeletes] : [];
@@ -504,8 +343,8 @@ export class SupabaseSync {
     }
     store.db.pendingDeletes = [];
 
-    // 1. Master Settings
-    await this.upsertRows(cfg, 'master_settings', [{
+    // 1. Master Settings (including synced Admin password)
+    const masterRow = {
       id: 'default',
       frame_full_weaving_price: ms.frameFullWeavingPrice,
       frame_exposed_price: ms.frameExposedPrice,
@@ -519,7 +358,21 @@ export class SupabaseSync {
       default_margin_pct: ms.defaultMarginPct,
       default_fob_addon_usd: ms.defaultFobAddonUsd,
       updated_at: new Date().toISOString(),
-    }], 'id');
+    };
+    if (adminUser?.pin) {
+      masterRow.admin_pin = adminUser.pin;
+    }
+    try {
+      await this.upsertRows(cfg, 'master_settings', [masterRow], 'id');
+    } catch (err) {
+      // Fallback if admin_pin column hasn't been added to Supabase SQL yet
+      if (String(err.message || '').includes('admin_pin')) {
+        delete masterRow.admin_pin;
+        await this.upsertRows(cfg, 'master_settings', [masterRow], 'id');
+      } else {
+        throw err;
+      }
+    }
 
     // 2. 3 Separated Material Tables
     await this.upsertRows(cfg, 'materials_accessories', store.materials.accessories.map((a) => ({
@@ -550,7 +403,7 @@ export class SupabaseSync {
       updated_at: new Date().toISOString(),
     })), 'name');
 
-    // 3. Projects + BOM Items + Costing Summary (Upsert by primary key 'id' so deleting/editing one never clobbers another)
+    // 3. Projects + BOM Items + Costing Summary
     const projectRows = [];
     const costingRows = [];
     const calcsByProject = [];
@@ -625,21 +478,21 @@ export class SupabaseSync {
     };
   }
 
-  async pullAll(store, options = {}) {
+  async pullAll(store, options = { mergeLocalNewer: true }) {
     return this.runExclusive(() => this._pullAllInternal(store, options));
   }
 
-  async _pullAllInternal(store, options = {}) {
+  async _pullAllInternal(store, options = { mergeLocalNewer: true }) {
     const cfg = store.db.supabaseConfig;
-    await this.ensureValidSession(cfg, false);
-    if (!this.session?.access_token) {
-      throw new Error('Silakan login Admin atau masuk Supabase terlebih dahulu.');
+    if (!this.isReady(cfg)) {
+      throw new Error('Konfigurasi URL & Anon Key Supabase belum lengkap.');
     }
     const prevSignature = JSON.stringify({
       projects: store.db.projects,
       tasks: store.db.tasks,
       bugs: store.db.bugReports,
       ms: store.db.masterSettings,
+      users: store.db.users,
     });
 
     const [
@@ -678,6 +531,12 @@ export class SupabaseSync {
         defaultMarginPct: Number(m.default_margin_pct),
         defaultFobAddonUsd: Number(m.default_fob_addon_usd),
       };
+      if (m.admin_pin) {
+        const adminIdx = (store.db.users || []).findIndex((u) => u.id === 'u_admin' || u.role === 'admin');
+        if (adminIdx >= 0) {
+          store.db.users[adminIdx].pin = String(m.admin_pin);
+        }
+      }
     }
 
     if (Array.isArray(accRows) && accRows.length) {
@@ -729,19 +588,18 @@ export class SupabaseSync {
         .filter((p) => !pendingDeletes.has(p.id))
         .map((p) => this._mapRemoteProject(p, store.db.masterSettings));
 
-      if (options.mergeLocalNewer) {
+      if (options.mergeLocalNewer !== false) {
         const remoteMap = new Map(remoteProjects.map((rp) => [rp.id, rp]));
         for (const lp of store.db.projects) {
           const rp = remoteMap.get(lp.id);
           if (!rp) {
-            // Keep local-only project if created locally and never synced yet
             if (!cfg.lastSyncAt || new Date(lp.updatedAt || lp.createdAt || 0) > new Date(cfg.lastSyncAt)) {
               remoteMap.set(lp.id, lp);
             }
           } else {
             const localTime = new Date(lp.updatedAt || lp.createdAt || 0).getTime();
             const remoteTime = new Date(rp.updatedAt || rp.createdAt || 0).getTime();
-            if (localTime > remoteTime + 1000) {
+            if (localTime > remoteTime) {
               remoteMap.set(lp.id, lp);
             }
           }
@@ -764,7 +622,7 @@ export class SupabaseSync {
         status: t.status || 'open',
         requestImageUrl: t.request_image_url || '',
         redesignImageUrl: t.redesign_image_url || '',
-        createdBy: t.created_by_name || 'Supabase User',
+        createdBy: t.created_by_name || 'Admin',
         createdAt: t.created_at,
       }));
     }
@@ -777,7 +635,7 @@ export class SupabaseSync {
         severity: b.severity || 'medium',
         description: b.description,
         status: b.status || 'open',
-        reportedBy: b.reported_by_name || 'Supabase User',
+        reportedBy: b.reported_by_name || 'Admin',
         createdAt: b.created_at,
       }));
     }
@@ -800,6 +658,7 @@ export class SupabaseSync {
       tasks: store.db.tasks,
       bugs: store.db.bugReports,
       ms: store.db.masterSettings,
+      users: store.db.users,
     });
     const changed = prevSignature !== nextSignature;
 
@@ -837,9 +696,7 @@ export class SupabaseSync {
   // Supabase Realtime (WebSocket Phoenix Channels: Broadcast + postgres_changes)
   // -------------------------------------------------------------------------
   connectRealtime(cfg, callbacks = {}) {
-    if (!cfg?.enabled || !cfg?.url || !cfg?.anonKey || !this.session?.access_token) {
-      return;
-    }
+    if (!this.isReady(cfg)) return;
     this._realtimeCfg = cfg;
     this._realtimeCallbacks = callbacks;
     this._realtimeShouldRun = true;
@@ -881,16 +738,6 @@ export class SupabaseSync {
     return false;
   }
 
-  _sendRealtimeAccessToken(token) {
-    if (!token) return;
-    this._sendWs({
-      topic: 'realtime:bbi-studio-sync',
-      event: 'access_token',
-      payload: { access_token: token },
-      ref: this._nextRef(),
-    });
-  }
-
   sendRealtimePing(reason = 'update', extra = {}) {
     this._sendWs({
       topic: 'realtime:bbi-studio-sync',
@@ -910,7 +757,7 @@ export class SupabaseSync {
   }
 
   _openRealtimeSocket() {
-    if (!this._realtimeShouldRun || !this._realtimeCfg || !this.session?.access_token) return;
+    if (!this._realtimeShouldRun || !this.isReady(this._realtimeCfg)) return;
     const base = this.normalizeUrl(this._realtimeCfg.url);
     const wsBase = base.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
     const wsUrl = `${wsBase}/realtime/v1/websocket?apikey=${encodeURIComponent(this._realtimeCfg.anonKey)}&vsn=1.0.0`;
@@ -938,7 +785,7 @@ export class SupabaseSync {
                 { event: '*', schema: 'public', table: 'materials_weaving' },
               ],
             },
-            access_token: this.session?.access_token || this._realtimeCfg.anonKey,
+            access_token: this._realtimeCfg.anonKey,
           },
           ref: this._nextRef(),
         });
@@ -985,12 +832,12 @@ export class SupabaseSync {
         this._wsHeartbeat = null;
         this._realtimeCallbacks?.onStatus?.(false);
         if (this._realtimeShouldRun) {
-          const delay = Math.min(20000, 2000 * Math.pow(1.6, this._wsReconnectAttempt));
+          const delay = Math.min(15000, 1500 * Math.pow(1.5, this._wsReconnectAttempt));
           this._wsReconnectAttempt += 1;
           clearTimeout(this._wsReconnectTimer);
           this._wsReconnectTimer = setTimeout(() => {
             if (this._realtimeShouldRun) {
-              this.ensureValidSession(this._realtimeCfg).then(() => this._openRealtimeSocket());
+              this._openRealtimeSocket();
             }
           }, delay);
         }

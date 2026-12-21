@@ -114,7 +114,7 @@ function createSeedDatabase() {
       dimL: 62,
       dimW: 58,
       dimH: 84,
-      rndStage: 5,
+      rndStage: 4,
       status: 'approved',
       refImageUrl: '',
       redesignImageUrl: '',
@@ -515,18 +515,23 @@ export class DataStore {
     if (!Array.isArray(this.db.projects)) this.db.projects = [];
     this.db.projects = this.db.projects.map((p) => ({
       ...p,
-      bom: normalizeProjectBom(p.bom, this.db.masterSettings),
+      rndStage: Math.min(4, Math.max(1, Number(p.rndStage) || 1)),
+      bom: normalizeProjectBom(p.bom),
     }));
     if (!Array.isArray(this.db.tasks)) this.db.tasks = [];
     if (!Array.isArray(this.db.bugReports)) this.db.bugReports = [];
     if (!Array.isArray(this.db.auditLogs)) this.db.auditLogs = [];
     if (!Array.isArray(this.db.pendingDeletes)) this.db.pendingDeletes = [];
     if (!Array.isArray(this.db.users) || !this.db.users.length) {
-      this.db.users = DEFAULT_USERS;
+      this.db.users = DEFAULT_USERS.map((u) => ({ ...u }));
     } else {
       const adminIdx = this.db.users.findIndex((u) => u.id === 'u_admin');
       if (adminIdx >= 0) {
-        this.db.users[adminIdx] = { ...DEFAULT_USERS[0] };
+        const savedPin = this.db.users[adminIdx]?.pin;
+        this.db.users[adminIdx] = {
+          ...DEFAULT_USERS[0],
+          pin: savedPin || DEFAULT_USERS[0].pin,
+        };
       } else {
         this.db.users.unshift({ ...DEFAULT_USERS[0] });
       }

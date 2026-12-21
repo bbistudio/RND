@@ -171,19 +171,18 @@ export async function downloadProductCardJpeg(project, showPrices = false) {
 
   // Price Box ONLY when authorized (RBAC enforced!)
   if (showPrices) {
-    drawRoundedRect(ctx, 660, 728, 664, 172, 12, '#ecfdf5', '#10b981');
+    drawRoundedRect(ctx, 660, 728, 664, 152, 12, '#ecfdf5', '#10b981');
     ctx.fillStyle = '#065f46';
     ctx.font = '700 15px Inter, Arial, sans-serif';
-    ctx.fillText('RINGKASAN HPP & HARGA JUAL (COSTING / APPROVED)', 684, 760);
+    ctx.fillText('RINGKASAN HPP & HARGA EX-WORK (COSTING / APPROVED)', 684, 760);
 
     const cols = [
       ['HPP Murni', formatIDR(calc.pureHpp)],
       ['Beban Produksi', formatIDR(calc.overheadCost)],
       ['Total HPP', formatIDR(calc.totalHpp)],
       [`Ex-Work (${calc.targetMarginPct}%)`, `${formatIDR(calc.exworkIdr)} / ${formatUSD(calc.exworkUsd)}`],
-      ['Harga FOB (USD)', formatUSD(calc.fobUsd)],
     ];
-    let py = 792;
+    let py = 794;
     for (const [label, val] of cols) {
       ctx.fillStyle = '#047857';
       ctx.font = '600 14px Inter, Arial, sans-serif';
@@ -191,7 +190,7 @@ export async function downloadProductCardJpeg(project, showPrices = false) {
       ctx.fillStyle = '#0f1f1a';
       ctx.font = '800 15px Inter, Arial, sans-serif';
       ctx.fillText(val, 940, py);
-      py += 23;
+      py += 24;
     }
   } else {
     drawRoundedRect(ctx, 660, 760, 664, 110, 12, '#eff6ff', '#3b82f6');
@@ -212,7 +211,8 @@ export async function downloadProductCardJpeg(project, showPrices = false) {
 
 export function buildPrintableHtml(project, docType, canSeePrices) {
   const calc = calculateProjectCosting(project);
-  const stageObj = RND_STAGES.find((s) => s.stage === Number(project.rndStage)) || RND_STAGES[0];
+  const clampedStage = Math.min(4, Math.max(1, Number(project.rndStage) || 1));
+  const stageObj = RND_STAGES.find((s) => s.stage === clampedStage) || RND_STAGES[0];
   const today = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
 
   const renderImg = (url, label) =>
@@ -284,9 +284,7 @@ export function buildPrintableHtml(project, docType, canSeePrices) {
             <tr><td colspan="2">Beban Produksi / Overhead (${calc.overheadTierLabel})</td><td class="num">${formatIDR(calc.overheadCost)}</td></tr>
             <tr class="highlight-row"><td colspan="2"><strong>TOTAL HPP PRODUKSI</strong></td><td class="num"><strong>${formatIDR(calc.totalHpp)}</strong></td></tr>
             <tr><td colspan="2">Target Margin: <strong>${calc.targetMarginPct}%</strong> &bull; Kurs: <strong>${formatIDR(calc.exchangeRateUsd)}/USD</strong></td><td class="num">Ex-Work: <strong>${formatIDR(calc.exworkIdr)}</strong></td></tr>
-            <tr><td colspan="2">Harga Ex-Work (USD)</td><td class="num"><strong>${formatUSD(calc.exworkUsd)}</strong></td></tr>
-            <tr><td colspan="2">Biaya Trucking, Dokumen & Stuffing Kontainer / Unit</td><td class="num">${formatUSD(calc.fobAddonUsd)}</td></tr>
-            <tr class="highlight-row"><td colspan="2"><strong>HARGA FOB FINAL (USD)</strong></td><td class="num"><strong>${formatUSD(calc.fobUsd)}</strong></td></tr>
+            <tr class="highlight-row"><td colspan="2"><strong>Harga Ex-Work (USD)</strong></td><td class="num"><strong>${formatUSD(calc.exworkUsd)}</strong></td></tr>
           </tfoot>
         </table>
 
@@ -318,7 +316,7 @@ export function buildPrintableHtml(project, docType, canSeePrices) {
         <div>
           <div class="print-brand">BBI COST STUDIO R&D — FORM SPESIFIKASI WORKSHOP & KARTU SAMPEL</div>
           <h1>${project.sku || '-'} — ${project.productName || '-'}</h1>
-          <p>Kategori: <strong>${project.category}</strong> &bull; Dimensi: <strong>${project.dimL} × ${project.dimW} × ${project.dimH} cm</strong> &bull; Tahap: <strong>${stageObj.title}</strong></p>
+          <p>Kategori: <strong>${project.category}</strong> &bull; Dimensi: <strong>${project.dimL} × ${project.dimW} × ${project.dimH} cm</strong> &bull; Status: <strong>${stageObj.title}</strong></p>
         </div>
         <div class="print-status">${project.status.toUpperCase()}</div>
       </div>

@@ -26,9 +26,11 @@ const SESSION_KEY = 'bbi_cost_studio_session_v1';
 const store = new DataStore();
 const supaSync = new SupabaseSync();
 let autoSyncTimer = null;
+let localSaveTimer = null;
 let realtimePullTimer = null;
 let fallbackPollTimer = null;
 let pendingRealtimeRender = false;
+let autoSyncPending = false;
 
 const state = {
   currentUser: null,
@@ -41,8 +43,6 @@ const state = {
   projectStageFilter: 'all',
   materialTab: 'accessories',
   materialSearch: '',
-  supaAuthed: Boolean(supaSync.session?.access_token),
-  supaEmail: supaSync.session?.user?.email || '',
   supaSyncing: false,
   supaRealtimeConnected: false,
   showSupaSetup: false,
@@ -74,15 +74,13 @@ window.addEventListener('appinstalled', () => {
 function updateSyncBadge() {
   const badge = document.getElementById('sync-status-badge');
   if (!badge) return;
-  badge.className = `badge ${state.supaAuthed ? 'badge-emerald' : 'badge-amber'}`;
+  badge.className = 'badge badge-emerald';
   if (state.supaSyncing) {
     badge.innerHTML = '<span class="sync-dot syncing"></span>Menyinkronkan...';
-  } else if (state.supaAuthed) {
-    badge.innerHTML = state.supaRealtimeConnected
-      ? '<span class="sync-dot live"></span>Realtime Aktif'
-      : '<span class="sync-dot"></span>Supabase Terhubung';
+  } else if (state.supaRealtimeConnected) {
+    badge.innerHTML = '<span class="sync-dot live"></span>Realtime Aktif';
   } else {
-    badge.textContent = 'Supabase Belum Login';
+    badge.innerHTML = '<span class="sync-dot"></span>Supabase Terhubung';
   }
 }
 
@@ -94,33 +92,40 @@ function isUserTypingInForm() {
   return Boolean(active.closest('#app'));
 }
 
-function scheduleAutoSync() {
+function scheduleAutoSync(projectOnly = null) {
   const cfg = store.db?.supabaseConfig;
-  if (!cfg?.enabled || !cfg?.autoSync || !supaSync.session?.access_token) return;
+  if (!supaSync.isReady(cfg) || !cfg?.autoSync) return;
+  autoSyncPending = true;
   clearTimeout(autoSyncTimer);
   autoSyncTimer = setTimeout(async () => {
     try {
       state.supaSyncing = true;
       updateSyncBadge();
-      await supaSync.pushAll(store);
+      if (projectOnly) {
+        await supaSync.pushProject(store, projectOnly);
+      } else {
+        await supaSync.pushAll(store);
+      }
+      autoSyncPending = false;
       state.supaSyncing = false;
       updateSyncBadge();
     } catch (err) {
+      autoSyncPending = false;
       state.supaSyncing = false;
       updateSyncBadge();
       console.warn('Auto-sync Supabase gagal:', err.message);
     }
-  }, 900);
+  }, 600);
 }
 
 async function pullRealtimeUpdate(showNotice = false) {
   const cfg = store.db?.supabaseConfig;
-  if (!cfg?.enabled || !supaSync.session?.access_token) return;
-  if (state.supaSyncing) return;
+  if (!supaSync.isReady(cfg)) return;
+  if (state.supaSyncing || autoSyncPending) return;
   try {
     state.supaSyncing = true;
     updateSyncBadge();
-    const res = await supaSync.pullAll(store);
+    const res = await supaSync.pullAll(store, { mergeLocalNewer: true });
     state.supaSyncing = false;
     updateSyncBadge();
     if (res.changed) {
@@ -140,36 +145,9 @@ async function pullRealtimeUpdate(showNotice = false) {
   }
 }
 
-function setupSupabaseAuthHooks() {
-  supaSync.onSessionChange = (sess) => {
-    state.supaAuthed = Boolean(sess?.access_token);
-    state.supaEmail = sess?.user?.email || '';
-    if (!state.supaAuthed) state.supaRealtimeConnected = false;
-    updateSyncBadge();
-  };
-
-  supaSync.onNeedReauth = async () => {
-    const cfg = store.db?.supabaseConfig;
-    if (!cfg?.enabled) return false;
-    const adminUser = state.adminUnlocked
-      ? (store.db?.users?.find((u) => u.role === 'admin') || null)
-      : null;
-    if (!adminUser?.email || !adminUser?.pin) return false;
-    try {
-      const session = await supaSync.signIn(cfg, adminUser.email, adminUser.pin);
-      state.supaAuthed = true;
-      state.supaEmail = session.user.email;
-      return true;
-    } catch {
-      return false;
-    }
-  };
-}
-
 function startRealtimeSync() {
-  setupSupabaseAuthHooks();
   const cfg = store.db?.supabaseConfig;
-  if (!cfg?.enabled || !supaSync.session?.access_token) {
+  if (!supaSync.isReady(cfg)) {
     supaSync.disconnectRealtime();
     state.supaRealtimeConnected = false;
     updateSyncBadge();
@@ -185,13 +163,13 @@ function startRealtimeSync() {
       clearTimeout(realtimePullTimer);
       realtimePullTimer = setTimeout(() => {
         pullRealtimeUpdate(true);
-      }, 300);
+      }, 250);
     },
   });
 
   if (!fallbackPollTimer) {
     fallbackPollTimer = setInterval(() => {
-      if (document.visibilityState === 'visible' && supaSync.session?.access_token && store.db?.supabaseConfig?.enabled) {
+      if (document.visibilityState === 'visible' && supaSync.isReady(store.db?.supabaseConfig)) {
         pullRealtimeUpdate(false);
       }
     }, 15000);
@@ -795,22 +773,25 @@ function flushActiveProjectInputs() {
   return proj;
 }
 
-async function saveProjectAndSyncNow(proj, auditAction = null, auditMsg = null) {
-  if (!proj) return;
+async function saveProjectAndSyncNow(proj, auditAction = null, auditMsg = null, options = {}) {
+  if (!proj) return { synced: false };
   proj.sku = String(proj.sku || '').trim() || `SKU-${Date.now().toString().slice(-5)}`;
   proj.updatedAt = new Date().toISOString();
   if (auditAction) {
     store.logAudit(state.currentUser, auditAction, 'project', proj.sku, auditMsg || '');
   }
+  clearTimeout(localSaveTimer);
   clearTimeout(autoSyncTimer);
   await store.saveDb({ skipSync: true });
 
   const cfg = store.db?.supabaseConfig;
-  if (cfg?.enabled && supaSync.session?.access_token) {
+  if (!supaSync.isReady(cfg)) return { synced: false };
+
+  const runRemotePush = async () => {
     try {
       state.supaSyncing = true;
       updateSyncBadge();
-      await supaSync.pushAll(store);
+      await supaSync.pushProject(store, proj);
       state.supaSyncing = false;
       updateSyncBadge();
       return { synced: true };
@@ -820,8 +801,13 @@ async function saveProjectAndSyncNow(proj, auditAction = null, auditMsg = null) 
       console.warn('Sync Supabase saat simpan gagal:', err.message);
       return { synced: false, error: err.message };
     }
+  };
+
+  if (options.background) {
+    runRemotePush();
+    return { synced: true, background: true };
   }
-  return { synced: false };
+  return await runRemotePush();
 }
 
 // ---------------------------------------------------------------------------
@@ -881,6 +867,12 @@ function bindEvents() {
     }
 
     if (action === 'nav') {
+      if (state.route === 'project_detail') {
+        const activeProj = flushActiveProjectInputs();
+        if (activeProj) {
+          saveProjectAndSyncNow(activeProj, null, null, { background: true });
+        }
+      }
       state.route = btn.dataset.route;
       state.mobileNavOpen = false;
       render();
@@ -888,6 +880,12 @@ function bindEvents() {
     }
 
     if (action === 'open-project') {
+      if (state.route === 'project_detail') {
+        const activeProj = flushActiveProjectInputs();
+        if (activeProj) {
+          saveProjectAndSyncNow(activeProj, null, null, { background: true });
+        }
+      }
       state.activeProjectId = btn.dataset.id;
       state.projectViewStage = null;
       state.route = 'project_detail';
@@ -903,6 +901,7 @@ function bindEvents() {
       if (!ok) return;
 
       clearTimeout(autoSyncTimer);
+      clearTimeout(localSaveTimer);
       store.db.projects = store.db.projects.filter((p) => p.id !== proj.id);
       if (!Array.isArray(store.db.pendingDeletes)) store.db.pendingDeletes = [];
       if (!store.db.pendingDeletes.includes(proj.id)) {
@@ -919,7 +918,7 @@ function bindEvents() {
       store.logAudit(state.currentUser, 'DELETE_PROJECT', 'project', proj.sku, `Menghapus kartu proyek ${proj.productName}`);
       await store.saveDb({ skipSync: true });
 
-      if (store.db.supabaseConfig?.enabled && supaSync.session?.access_token) {
+      if (supaSync.isReady(store.db.supabaseConfig)) {
         try {
           state.supaSyncing = true;
           updateSyncBadge();
@@ -945,27 +944,23 @@ function bindEvents() {
     }
 
     if (action === 'preview-stage') {
-      state.projectViewStage = Math.min(5, Math.max(1, Number(btn.dataset.stage) || 1));
+      state.projectViewStage = Math.min(4, Math.max(1, Number(btn.dataset.stage) || 1));
       render();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'auto' });
       return;
     }
 
     if (action === 'set-stage') {
       const proj = flushActiveProjectInputs() || store.db.projects.find((p) => p.id === btn.dataset.id);
       if (proj) {
-        const nextStage = Math.min(5, Math.max(1, Number(btn.dataset.stage) || 1));
-        if (nextStage === 5 && proj.status !== 'approved' && state.currentUser.role !== 'admin') {
-          showToast('Tahap 5 hanya bisa dibuka setelah Approval Admin/Owner.', 'info');
-          return;
-        }
+        const nextStage = Math.min(4, Math.max(1, Number(btn.dataset.stage) || 1));
         proj.rndStage = nextStage;
         if (nextStage === 4 && proj.status === 'pending') {
           proj.status = 'waiting_owner_approval';
         }
-        await saveProjectAndSyncNow(proj);
         render();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        saveProjectAndSyncNow(proj, null, null, { background: true });
       }
       return;
     }
@@ -973,8 +968,8 @@ function bindEvents() {
     if (action === 'save-project-detail') {
       const proj = flushActiveProjectInputs() || store.db.projects.find((p) => p.id === btn.dataset.id);
       if (!proj) return;
-      const syncRes = await saveProjectAndSyncNow(proj, 'SAVE_PROJECT', `Menyimpan data proyek & BOM (Tahap ${proj.rndStage}).`);
       render();
+      const syncRes = await saveProjectAndSyncNow(proj, 'SAVE_PROJECT', `Menyimpan data proyek & BOM (${proj.sku}).`);
       showToast(
         syncRes.synced
           ? `Proyek ${proj.sku} berhasil disimpan & tersinkronisasi realtime!`
@@ -992,75 +987,49 @@ function bindEvents() {
       if (target < 4 && proj.status === 'waiting_owner_approval') {
         proj.status = 'pending';
       }
-      await saveProjectAndSyncNow(proj);
       render();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      saveProjectAndSyncNow(proj, null, null, { background: true });
       return;
     }
 
     if (action === 'stage-next') {
       const proj = flushActiveProjectInputs() || store.db.projects.find((p) => p.id === btn.dataset.id);
       if (!proj) return;
-      const current = Math.min(5, Math.max(1, Number(proj.rndStage) || 1));
-      const next = Math.min(5, current + 1);
-      if (next === 5) {
-        if (state.currentUser.role !== 'admin') {
-          showToast('Hanya Admin / Owner yang dapat menyetujui & lanjut ke Tahap 5.', 'error');
-          return;
-        }
-        proj.rndStage = 5;
-        proj.status = 'approved';
-        proj.approvedBy = state.currentUser.name;
-        proj.approvedAt = new Date().toISOString();
-        await saveProjectAndSyncNow(proj, 'APPROVE_PROJECT', 'Owner menyetujui & Admin mengunci status Approved.');
-        render();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        showToast(`Proyek ${proj.sku} resmi Approved & masuk Tahap 5!`, 'success');
-        return;
-      }
-
+      const current = Math.min(4, Math.max(1, Number(proj.rndStage) || 1));
+      const next = Math.min(4, current + 1);
       proj.rndStage = next;
       if (next === 4 && proj.status === 'pending') {
         proj.status = 'waiting_owner_approval';
       }
-      const syncRes = await saveProjectAndSyncNow(proj, 'ADVANCE_STAGE', `Lanjut ke Tahap ${next}.`);
       render();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      showToast(
-        syncRes.synced
-          ? `Disimpan & lanjut ke Tahap ${next} (Realtime synced).`
-          : `Disimpan & lanjut ke Tahap ${next}.`,
-        'success'
-      );
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      saveProjectAndSyncNow(proj, 'ADVANCE_STAGE', `Lanjut ke langkah ${next}.`, { background: true });
       return;
     }
 
     if (action === 'submit-for-approval') {
-      const proj = store.db.projects.find((p) => p.id === btn.dataset.id);
+      const proj = flushActiveProjectInputs() || store.db.projects.find((p) => p.id === btn.dataset.id);
       if (proj) {
         proj.rndStage = 4;
         proj.status = 'waiting_owner_approval';
-        proj.updatedAt = new Date().toISOString();
-        store.logAudit(state.currentUser, 'SUBMIT_APPROVAL', 'project', proj.sku, 'Diajukan ke tahap 4 (Approval Owner).');
-        await store.saveDb();
         render();
-        showToast('Proyek diajukan ke Tahap 4 (Menunggu Approval Owner).', 'success');
+        await saveProjectAndSyncNow(proj, 'SUBMIT_APPROVAL', 'Diajukan ke Finalisasi HPP (Approval Owner).', { background: true });
+        showToast('Proyek diajukan ke Finalisasi HPP (Menunggu Approval Owner).', 'success');
       }
       return;
     }
 
     if (action === 'approve-project') {
       if (state.currentUser.role !== 'admin') return;
-      const proj = store.db.projects.find((p) => p.id === btn.dataset.id);
+      const proj = flushActiveProjectInputs() || store.db.projects.find((p) => p.id === btn.dataset.id);
       if (proj) {
-        proj.rndStage = 5;
+        proj.rndStage = 4;
         proj.status = 'approved';
         proj.approvedBy = state.currentUser.name;
         proj.approvedAt = new Date().toISOString();
-        proj.updatedAt = proj.approvedAt;
-        store.logAudit(state.currentUser, 'APPROVE_PROJECT', 'project', proj.sku, 'Owner menyetujui & Admin mengunci status Approved.');
-        await store.saveDb();
         render();
+        await saveProjectAndSyncNow(proj, 'APPROVE_PROJECT', 'Owner menyetujui & Admin mengunci status Approved.');
         showToast(`Proyek ${proj.sku} resmi Approved & terkunci untuk Produksi/Sales!`, 'success');
       }
       return;
@@ -1072,10 +1041,8 @@ function bindEvents() {
       if (proj) {
         proj.status = 'waiting_owner_approval';
         proj.rndStage = 4;
-        proj.updatedAt = new Date().toISOString();
-        store.logAudit(state.currentUser, 'UNLOCK_PROJECT', 'project', proj.sku, 'Kunci proyek dibuka kembali oleh Admin.');
-        await store.saveDb();
         render();
+        await saveProjectAndSyncNow(proj, 'UNLOCK_PROJECT', 'Kunci proyek dibuka kembali oleh Admin.');
         showToast(`Proyek ${proj.sku} dibuka kembali untuk revisi.`, 'info');
       }
       return;
@@ -1326,73 +1293,11 @@ function bindEvents() {
     if (action === 'test-supabase') {
       if (state.currentUser.role !== 'admin') return;
       try {
-        const res = await supaSync.testConnection(store.db.supabaseConfig);
-        showToast(
-          res.authenticated
-            ? `Koneksi Supabase OK (Auth: ${res.userEmail})`
-            : 'Koneksi REST Supabase OK (belum login Supabase Auth).',
-          'success'
-        );
+        await supaSync.testConnection(store.db.supabaseConfig);
+        showToast('Koneksi Supabase Live OK & siap sinkronisasi!', 'success');
       } catch (err) {
         showToast(`Uji koneksi gagal: ${err.message}`, 'error');
       }
-      return;
-    }
-
-    if (action === 'supa-signin') {
-      if (state.currentUser.role !== 'admin') return;
-      const email = document.getElementById('supa-auth-email')?.value.trim() || '';
-      const pass = document.getElementById('supa-auth-pass')?.value || '';
-      if (!email || !pass) {
-        showToast('Isi email dan password akun Supabase.', 'error');
-        return;
-      }
-      try {
-        const session = await supaSync.signIn(store.db.supabaseConfig, email, pass);
-        state.supaAuthed = true;
-        state.supaEmail = session.user.email;
-        await supaSync.smartInitialSync(store);
-        startRealtimeSync();
-        render();
-        showToast(`Login Supabase berhasil (${session.user.email}) & Realtime Aktif!`, 'success');
-      } catch (err) {
-        showToast(`Login Supabase gagal: ${err.message}`, 'error');
-      }
-      return;
-    }
-
-    if (action === 'supa-signup') {
-      if (state.currentUser.role !== 'admin') return;
-      const email = document.getElementById('supa-auth-email')?.value.trim() || '';
-      const pass = document.getElementById('supa-auth-pass')?.value || '';
-      if (!email || !pass) {
-        showToast('Isi email dan password untuk mendaftar ke Supabase Auth.', 'error');
-        return;
-      }
-      try {
-        const res = await supaSync.signUp(store.db.supabaseConfig, email, pass);
-        if (res.needsEmailConfirm) {
-          showToast('Pendaftaran berhasil! Cek email konfirmasi di inbox atau matikan Confirm Email di Supabase Auth.', 'info');
-        } else {
-          state.supaAuthed = true;
-          state.supaEmail = res.user.email;
-          startRealtimeSync();
-          render();
-          showToast(`Akun Supabase terdaftar & login (${res.user.email}).`, 'success');
-        }
-      } catch (err) {
-        showToast(`Daftar Supabase gagal: ${err.message}`, 'error');
-      }
-      return;
-    }
-
-    if (action === 'supa-signout') {
-      supaSync.signOut();
-      state.supaAuthed = false;
-      state.supaEmail = '';
-      state.supaRealtimeConnected = false;
-      render();
-      showToast('Keluar dari Supabase Auth.', 'info');
       return;
     }
 
@@ -1401,16 +1306,6 @@ function bindEvents() {
       state.supaSyncing = true;
       updateSyncBadge();
       try {
-        if (!supaSync.session?.access_token) {
-          const email = document.getElementById('supa-auth-email')?.value.trim() || '';
-          const pass = document.getElementById('supa-auth-pass')?.value || '';
-          if (email && pass) {
-            const session = await supaSync.signIn(store.db.supabaseConfig, email, pass);
-            state.supaAuthed = true;
-            state.supaEmail = session.user.email;
-            startRealtimeSync();
-          }
-        }
         const stats = await supaSync.pushAll(store);
         store.logAudit(state.currentUser, 'SUPABASE_PUSH', 'database', 'all', stats);
         await store.saveDb({ skipSync: true });
@@ -1430,7 +1325,7 @@ function bindEvents() {
       state.supaSyncing = true;
       updateSyncBadge();
       try {
-        const stats = await supaSync.pullAll(store);
+        const stats = await supaSync.pullAll(store, { mergeLocalNewer: false });
         store.logAudit(state.currentUser, 'SUPABASE_PULL', 'database', 'all', stats);
         await store.saveDb({ skipSync: true });
         state.supaSyncing = false;
@@ -1730,12 +1625,17 @@ function bindEvents() {
       if (restored) { restored.focus(); restored.setSelectionRange(el.value.length, el.value.length); }
       return;
     }
-    // Live in-memory sync on input without wiping focus
+    // Live in-memory + fast local & realtime sync on input without wiping focus
     const proj = el.dataset?.costingId
       ? store.db.projects.find((p) => p.id === el.dataset.costingId)
       : getActiveProject();
     if (proj && applyFieldToProject(proj, el)) {
       proj.updatedAt = new Date().toISOString();
+      clearTimeout(localSaveTimer);
+      localSaveTimer = setTimeout(() => {
+        store.saveDb({ skipSync: true });
+        scheduleAutoSync(proj);
+      }, 250);
     }
   });
 
@@ -1801,22 +1701,15 @@ function bindEvents() {
       state.route = 'dashboard';
       localStorage.setItem(SESSION_KEY, user.id);
 
-      // Automatically authenticate Supabase on Admin login so no second login is needed inside!
-      if (user.role === 'admin' && store.db.supabaseConfig?.enabled) {
+      // Single login: immediately connect Supabase Realtime & sync data
+      if (supaSync.isReady(store.db.supabaseConfig)) {
         try {
-          const session = await supaSync.signIn(store.db.supabaseConfig, email, pin);
-          state.supaAuthed = true;
-          state.supaEmail = session.user.email;
-          try {
-            await supaSync.smartInitialSync(store);
-          } catch (syncErr) {
-            console.warn('Initial sync gagal:', syncErr.message);
-          }
-          startRealtimeSync();
-          showToast('Masuk sebagai Admin & Realtime Sync Supabase aktif!', 'success');
-        } catch (err) {
-          showToast(`Masuk sebagai Admin (Supabase Auth belum tersambung: ${err.message})`, 'info');
+          await supaSync.smartInitialSync(store);
+        } catch (syncErr) {
+          console.warn('Initial sync gagal:', syncErr.message);
         }
+        startRealtimeSync();
+        showToast(`Masuk sebagai ${user.name} & Realtime Sync aktif!`, 'success');
       } else {
         showToast(`Masuk sebagai ${user.name}`, 'success');
       }
@@ -1872,6 +1765,40 @@ function bindEvents() {
       await store.saveDb();
       render();
       showToast('Master Tarif Standar disimpan (berlaku untuk proyek baru).', 'success');
+      return;
+    }
+
+    if (form.id === 'change-admin-password-form') {
+      e.preventDefault();
+      if (state.currentUser?.role !== 'admin') return;
+      const fd = new FormData(form);
+      const currentPin = String(fd.get('currentPin') || '').trim();
+      const newPin = String(fd.get('newPin') || '').trim();
+      const confirmPin = String(fd.get('confirmPin') || '').trim();
+      const adminUser = store.db.users.find((u) => u.id === 'u_admin' || u.role === 'admin');
+      if (!adminUser) return;
+
+      if (currentPin !== adminUser.pin) {
+        showToast('Password lama tidak cocok.', 'error');
+        return;
+      }
+      if (newPin.length < 4) {
+        showToast('Password baru minimal 4 karakter.', 'error');
+        return;
+      }
+      if (newPin !== confirmPin) {
+        showToast('Konfirmasi password baru tidak sama.', 'error');
+        return;
+      }
+
+      adminUser.pin = newPin;
+      if (state.currentUser.id === adminUser.id) {
+        state.currentUser.pin = newPin;
+      }
+      store.logAudit(state.currentUser, 'CHANGE_ADMIN_PASSWORD', 'users', adminUser.email, 'Password Admin diperbarui.');
+      await store.saveDb();
+      form.reset();
+      showToast('Password Admin berhasil diperbarui & tersinkronisasi!', 'success');
     }
   });
 
@@ -2066,43 +1993,43 @@ async function bootstrap() {
   }
 
   bindEvents();
-  setupSupabaseAuthHooks();
   render();
 
-  if (store.db.supabaseConfig?.enabled && (supaSync.session?.access_token || state.adminUnlocked)) {
-    try {
-      const valid = await supaSync.ensureValidSession(store.db.supabaseConfig);
-      state.supaAuthed = Boolean(valid?.access_token);
-      state.supaEmail = valid?.user?.email || '';
-      if (valid?.access_token) {
-        await supaSync.smartInitialSync(store);
-        startRealtimeSync();
-        render();
+  const flushOnExit = () => {
+    if (state.route === 'project_detail') {
+      const activeProj = flushActiveProjectInputs();
+      if (activeProj) {
+        activeProj.updatedAt = new Date().toISOString();
+        try {
+          localStorage.setItem('bbi_cost_studio_db_v1', JSON.stringify(store.db));
+        } catch {}
       }
+    }
+  };
+  window.addEventListener('beforeunload', flushOnExit);
+  window.addEventListener('pagehide', flushOnExit);
+
+  if (supaSync.isReady(store.db.supabaseConfig)) {
+    try {
+      await supaSync.smartInitialSync(store);
+      startRealtimeSync();
+      render();
     } catch (err) {
       console.warn('Bootstrap Supabase sync gagal:', err.message);
     }
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && store.db.supabaseConfig?.enabled && supaSync.session?.access_token) {
-      supaSync.ensureValidSession(store.db.supabaseConfig).then((valid) => {
-        if (valid?.access_token) {
-          startRealtimeSync();
-          pullRealtimeUpdate(false);
-        }
-      });
+    if (document.visibilityState === 'visible' && supaSync.isReady(store.db.supabaseConfig)) {
+      startRealtimeSync();
+      pullRealtimeUpdate(false);
     }
   });
 
   window.addEventListener('online', () => {
-    if (store.db.supabaseConfig?.enabled && supaSync.session?.access_token) {
-      supaSync.ensureValidSession(store.db.supabaseConfig).then((valid) => {
-        if (valid?.access_token) {
-          startRealtimeSync();
-          supaSync.smartInitialSync(store).then(() => render()).catch(() => {});
-        }
-      });
+    if (supaSync.isReady(store.db.supabaseConfig)) {
+      startRealtimeSync();
+      supaSync.smartInitialSync(store).then(() => render()).catch(() => {});
     }
   });
 }

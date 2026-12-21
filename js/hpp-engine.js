@@ -34,11 +34,10 @@ export const TEAK_TYPES = [
 ];
 
 export const RND_STAGES = [
-  { stage: 1, title: 'Inisiasi & Desain Konsep', short: '1. Konsep' },
-  { stage: 2, title: 'Pembuatan Sampel & BOM', short: '2. Sampel & BOM' },
-  { stage: 3, title: 'Uji Kualitas & Revisi', short: '3. Uji & Revisi' },
-  { stage: 4, title: 'Finalisasi HPP & Approval', short: '4. Approval Owner' },
-  { stage: 5, title: 'Serah Terima ke Produksi', short: '5. Produksi' },
+  { stage: 1, title: 'Inisiasi & Desain Konsep', short: 'Inisiasi & Konsep' },
+  { stage: 2, title: 'Pembuatan Sampel & BOM', short: 'Sampel & BOM' },
+  { stage: 3, title: 'Uji Kualitas & Revisi', short: 'Uji & Revisi' },
+  { stage: 4, title: 'Finalisasi HPP', short: 'Finalisasi HPP' },
 ];
 
 export function createDefaultMasterSettings() {
