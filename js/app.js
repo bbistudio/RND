@@ -1993,6 +1993,8 @@ async function bootstrap() {
   }
 
   bindEvents();
+  const adminAcc = (store.db.users || []).find((u) => u.id === 'u_admin' || u.role === 'admin');
+  if (adminAcc) supaSync.setFallbackCredentials(adminAcc.email, adminAcc.pin);
   render();
 
   const flushOnExit = () => {

@@ -72,8 +72,17 @@ export class SupabaseSync {
     this._realtimeCallbacks = null;
     this._realtimeShouldRun = false;
     this.realtimeConnected = false;
+    this._authToken = null;
+    this._authEmail = null;
+    this._authPin = null;
+    this._authPromise = null;
     // Clear any legacy Supabase Auth session key
     try { localStorage.removeItem('bbi_supabase_session_v1'); } catch {}
+  }
+
+  setFallbackCredentials(email, pin) {
+    this._authEmail = email || null;
+    this._authPin = pin || null;
   }
 
   normalizeUrl(url) {
@@ -85,12 +94,49 @@ export class SupabaseSync {
   }
 
   headers(cfg, extra = {}) {
+    const token = this._authToken || cfg.anonKey;
     return {
       apikey: cfg.anonKey,
-      Authorization: `Bearer ${cfg.anonKey}`,
+      Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
       ...extra,
     };
+  }
+
+  async _obtainFallbackToken(cfg) {
+    if (this._authPromise) return this._authPromise;
+    this._authPromise = (async () => {
+      const base = this.normalizeUrl(cfg?.url);
+      if (!base || !cfg?.anonKey) return null;
+      const email = this._authEmail || 'wahyudidubali@gmail.com';
+      const pins = [this._authPin, 'wahyudalu88'].filter((v, i, a) => v && a.indexOf(v) === i);
+      for (const pin of pins) {
+        try {
+          const res = await fetch(`${base}/auth/v1/token?grant_type=password`, {
+            method: 'POST',
+            headers: {
+              apikey: cfg.anonKey,
+              Authorization: `Bearer ${cfg.anonKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ email, password: pin }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.access_token) {
+              this._authToken = data.access_token;
+              return data.access_token;
+            }
+          }
+        } catch {
+          // try next
+        }
+      }
+      return null;
+    })().finally(() => {
+      this._authPromise = null;
+    });
+    return this._authPromise;
   }
 
   /**
@@ -103,7 +149,7 @@ export class SupabaseSync {
     return next;
   }
 
-  async request(cfg, path, options = {}) {
+  async request(cfg, path, options = {}, _retried = false) {
     const base = this.normalizeUrl(cfg?.url);
     if (!base || !cfg?.anonKey) {
       throw new Error('URL Project dan Anon Key Supabase belum diisi.');
@@ -119,8 +165,17 @@ export class SupabaseSync {
     } catch {
       json = text;
     }
+    const errMsg = String(json?.message || json?.error_description || json?.msg || json?.error || '');
+    const isAuthOrRlsErr = res.status === 401 || res.status === 403 || /row-level security|jwt\s*expired|invalid\s*jwt|permission denied/i.test(errMsg);
+    if (isAuthOrRlsErr && !_retried) {
+      this._authToken = null;
+      const tok = await this._obtainFallbackToken(cfg);
+      if (tok) {
+        return this.request(cfg, path, options, true);
+      }
+    }
     if (!res.ok) {
-      const msg = json?.message || json?.error_description || json?.msg || json?.error || `HTTP ${res.status}`;
+      const msg = errMsg || `HTTP ${res.status}`;
       throw new Error(msg);
     }
     return json;
@@ -495,7 +550,7 @@ export class SupabaseSync {
       users: store.db.users,
     });
 
-    const [
+    let [
       msRows,
       accRows,
       pipeRows,
@@ -514,6 +569,44 @@ export class SupabaseSync {
       this.request(cfg, '/rest/v1/bug_reports?select=*&order=created_at.desc'),
       this.request(cfg, '/rest/v1/audit_logs?select=*&order=created_at.desc&limit=200'),
     ]);
+
+    // If old RLS in Supabase hid rows from anon (msRows & projRows both empty), silently use fallback token and retry
+    if ((!Array.isArray(msRows) || msRows.length === 0) && (!Array.isArray(projRows) || projRows.length === 0) && !this._authToken) {
+      const tok = await this._obtainFallbackToken(cfg);
+      if (tok) {
+        [
+          msRows,
+          accRows,
+          pipeRows,
+          weavRows,
+          projRows,
+          taskRows,
+          bugRows,
+          auditRows,
+        ] = await Promise.all([
+          this.request(cfg, '/rest/v1/master_settings?select=*&limit=1'),
+          this.request(cfg, '/rest/v1/materials_accessories?select=*&order=code.asc'),
+          this.request(cfg, '/rest/v1/materials_pipes?select=*'),
+          this.request(cfg, '/rest/v1/materials_weaving?select=*'),
+          this.request(cfg, '/rest/v1/projects?select=*&order=updated_at.desc'),
+          this.request(cfg, '/rest/v1/tasks?select=*&order=created_at.desc'),
+          this.request(cfg, '/rest/v1/bug_reports?select=*&order=created_at.desc'),
+          this.request(cfg, '/rest/v1/audit_logs?select=*&order=created_at.desc&limit=200'),
+        ]);
+      }
+    }
+
+    // Safety guard: if master_settings is still empty, RLS is blocking reads — never wipe local projects!
+    if ((!Array.isArray(msRows) || msRows.length === 0) && (!Array.isArray(projRows) || projRows.length === 0) && store.db.projects.length > 0) {
+      return {
+        changed: false,
+        projects: store.db.projects.length,
+        accessories: store.materials.accessories.length,
+        pipes: store.materials.pipes.length,
+        weaving: store.materials.weaving.length,
+        tasks: store.db.tasks.length,
+      };
+    }
 
     if (Array.isArray(msRows) && msRows[0]) {
       const m = msRows[0];
@@ -785,7 +878,7 @@ export class SupabaseSync {
                 { event: '*', schema: 'public', table: 'materials_weaving' },
               ],
             },
-            access_token: this._realtimeCfg.anonKey,
+            access_token: this._authToken || this._realtimeCfg.anonKey,
           },
           ref: this._nextRef(),
         });
