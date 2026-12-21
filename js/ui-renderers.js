@@ -707,7 +707,7 @@ export function renderProjectDetail(state, store) {
     ${roleMeta.canSeePrices ? `
       <div class="kpi-grid">
         <div class="kpi-card">
-          <div class="kpi-label">HPP Murni (Komp. 1–7)</div>
+          <div class="kpi-label">HPP Murni</div>
           <div class="kpi-value num">${formatIDR(calc.pureHpp)}</div>
           <div class="kpi-sub">Snapshot tarif saat proyek dibuat</div>
         </div>
@@ -733,11 +733,11 @@ export function renderProjectDetail(state, store) {
       </div>
     `}
 
-    <!-- KOMPONEN 1: RANGKA -->
+    <!-- RANGKA -->
     <div class="bom-section">
       <div class="bom-section-head">
         <div>
-          <strong>Komponen 1 — Rangka Pipa (Alu / Iron / SS + Tyrus)</strong>
+          <strong>Rangka Pipa (Alu / Iron / SS + Tyrus)</strong>
           <div style="font-size:12px;color:var(--muted);">Standar 1 Batang = ${STANDARD_PIPE_LENGTH_CM} cm &bull; Total: <strong>${formatNum(calc.quantities.totalPipeBatang, 2)} Btg</strong> (${formatNum(calc.quantities.totalPipeNetKg, 2)} kg bersih / ${formatNum(calc.quantities.totalPipeGrossKg, 2)} kg kotor)</div>
         </div>
         <div style="display:flex;align-items:center;gap:10px;">
@@ -748,9 +748,9 @@ export function renderProjectDetail(state, store) {
       <div class="bom-section-body">
         <div class="frame-meta-bar">
           <div class="field">
-            <label>Konstruksi</label>
+            <label>Jenis Pengerjaan / Konstruksi</label>
             <select class="select" ${canEdit ? '' : 'disabled'} data-bom-frame-meta="frameConstruction">
-              <option value="full_weave" ${calc.components[1].frameConstruction === 'full_weave' ? 'selected' : ''}>Full Weave</option>
+              <option value="full_weave" ${calc.components[1].frameConstruction === 'full_weave' ? 'selected' : ''}>Full Weaving</option>
               <option value="exposed" ${calc.components[1].frameConstruction === 'exposed' ? 'selected' : ''}>Exposed</option>
             </select>
           </div>
@@ -758,6 +758,28 @@ export function renderProjectDetail(state, store) {
             <label>Tyrus (pcs)${roleMeta.canSeePrices ? ` — ${formatIDR(calc.components[1].tyrusCost)}` : ''}</label>
             <input type="number" min="0" step="1" class="input" value="${calc.components[1].tyrusQty || 0}" ${canEdit ? '' : 'disabled'} data-bom-frame-meta="tyrusQty" />
           </div>
+        </div>
+
+        <div class="project-bento-cells" style="padding:0;margin-bottom:12px;">
+          <div class="bento-cell">
+            <small>Jenis Pengerjaan</small>
+            <strong>${calc.components[1].frameConstruction === 'exposed' ? 'Exposed' : 'Full Weaving'}</strong>
+          </div>
+          <div class="bento-cell">
+            <small>Berat Bersih Aluminium${calc.components[1].ironNetKg > 0 ? ' / Iron' : ''}</small>
+            <strong class="num">Aluminium: ${formatNum(calc.components[1].aluNetKg, 2)} kg${calc.components[1].ironNetKg > 0 ? ` &bull; Iron/SS: ${formatNum(calc.components[1].ironNetKg, 2)} kg` : ''}</strong>
+          </div>
+          ${roleMeta.canSeePrices ? `
+            <div class="bento-cell">
+              <small>Ongkos Rangka (${calc.components[1].frameConstruction === 'exposed' ? 'Exposed' : 'Full Weaving'})</small>
+              <strong class="num">${formatNum(calc.quantities.totalPipeNetKg, 2)} kg &times; ${formatIDR(calc.components[1].laborRate)} = ${formatIDR(calc.components[1].frameLaborTotal)}</strong>
+            </div>
+          ` : `
+            <div class="bento-cell">
+              <small>Total Berat Bersih Rangka</small>
+              <strong class="num">${formatNum(calc.quantities.totalPipeNetKg, 2)} kg</strong>
+            </div>
+          `}
         </div>
 
         <div class="table-wrap">
@@ -817,11 +839,11 @@ export function renderProjectDetail(state, store) {
       </div>
     </div>
 
-    <!-- KOMPONEN 2: MATERIAL ANYAMAN -->
+    <!-- MATERIAL ANYAMAN -->
     <div class="bom-section">
       <div class="bom-section-head">
         <div>
-          <strong>Komponen 2 — Material Anyaman (DATA SYNTETIC - ROPE profil.csv)</strong>
+          <strong>Material Anyaman (DATA SYNTETIC - ROPE profil.csv)</strong>
           <div style="font-size:12px;color:var(--muted);">Kebutuhan kg, luas (m²), lapis &amp; susut (%)</div>
         </div>
         <div style="display:flex;align-items:center;gap:10px;">
@@ -875,11 +897,11 @@ export function renderProjectDetail(state, store) {
       </div>
     </div>
 
-    <!-- KOMPONEN 3: ONGKOS ANYAM -->
+    <!-- ONGKOS ANYAM -->
     <div class="bom-section">
       <div class="bom-section-head">
         <div>
-          <strong>Komponen 3 — Motif &amp; Ongkos Anyam</strong>
+          <strong>Motif &amp; Ongkos Anyam</strong>
           <div style="font-size:12px;color:var(--muted);">Pilihan motif &amp; jenis anyaman (tarif manual diisi Costing/Admin)</div>
         </div>
         <div style="display:flex;align-items:center;gap:10px;">
@@ -928,11 +950,11 @@ export function renderProjectDetail(state, store) {
       </div>
     </div>
 
-    <!-- KOMPONEN 4: AKSESORIS & HARDWARE -->
+    <!-- AKSESORIS & HARDWARE -->
     <div class="bom-section">
       <div class="bom-section-head">
         <div>
-          <strong>Komponen 4 — Aksesoris &amp; Hardware (DATA aksesories.csv)</strong>
+          <strong>Aksesoris &amp; Hardware (DATA aksesories.csv)</strong>
           <div style="font-size:12px;color:var(--muted);">Pilih dari master (${store.materials.accessories.length} item) atau input custom</div>
         </div>
         <div style="display:flex;align-items:center;gap:10px;">
@@ -990,11 +1012,11 @@ export function renderProjectDetail(state, store) {
       </div>
     </div>
 
-    <!-- KOMPONEN 5 & 7: POWDER COATING & PACKING -->
+    <!-- POWDER COATING & PACKING -->
     <div class="grid-2" style="margin-bottom:16px;">
       <div class="bom-section" style="margin-bottom:0;">
         <div class="bom-section-head">
-          <strong>Komponen 5 — Powder Coating</strong>
+          <strong>Powder Coating</strong>
           ${roleMeta.canSeePrices ? `<span class="badge badge-emerald num">${formatIDR(calc.components[5].total)}</span>` : ''}
         </div>
         <div class="bom-section-body">
@@ -1022,7 +1044,7 @@ export function renderProjectDetail(state, store) {
 
       <div class="bom-section" style="margin-bottom:0;">
         <div class="bom-section-head">
-          <strong>Komponen 7 — Packing (Selectable Tier)</strong>
+          <strong>Packing (Selectable Tier)</strong>
           ${roleMeta.canSeePrices ? `<span class="badge badge-emerald num">${formatIDR(calc.components[7].total)}</span>` : ''}
         </div>
         <div class="bom-section-body">
@@ -1041,11 +1063,11 @@ export function renderProjectDetail(state, store) {
       </div>
     </div>
 
-    <!-- KOMPONEN 6: WOODEN / TEAK + SIMILAR PRODUCT COMPARATOR -->
+    <!-- WOODEN / TEAK + SIMILAR PRODUCT COMPARATOR -->
     <div class="bom-section">
       <div class="bom-section-head">
         <div>
-          <strong>Komponen 6 — Wooden / Teak Wood</strong>
+          <strong>Wooden / Teak Wood</strong>
           <div style="font-size:12px;color:var(--muted);">Teak Frame, Top Teak, Komponen Teak + Pembanding Produk Sejenis</div>
         </div>
         <div style="display:flex;align-items:center;gap:10px;">
@@ -1324,37 +1346,37 @@ export function renderProjectDetail(state, store) {
             </thead>
             <tbody>
               <tr>
-                <td><strong>1. Rangka Pipa</strong></td>
+                <td><strong>Rangka Pipa</strong></td>
                 <td>${calc.components[1].items.map((f) => `${esc(f.code || f.description)} (${f.lengthCm} cm / ${formatNum(f.grossWeightKg, 2)} kg)`).join(', ') || '-'}</td>
                 ${roleMeta.canSeePrices ? `<td class="num"><strong>${formatIDR(calc.components[1].total)}</strong></td>` : ''}
               </tr>
               <tr>
-                <td><strong>2. Material Anyaman</strong></td>
+                <td><strong>Material Anyaman</strong></td>
                 <td>${calc.components[2].items.map((w) => `${esc(w.name)} (${formatNum(w.grossWeightKg, 2)} kg, ${w.areaM2 || 0} m²)`).join(', ') || '-'}</td>
                 ${roleMeta.canSeePrices ? `<td class="num"><strong>${formatIDR(calc.components[2].total)}</strong></td>` : ''}
               </tr>
               <tr>
-                <td><strong>3. Motif &amp; Ongkos Anyam</strong></td>
+                <td><strong>Motif &amp; Ongkos Anyam</strong></td>
                 <td>${calc.components[3].items.map((wl) => `${esc(wl.motif)} (${esc(wl.laborType)}, qty ${wl.qty})`).join(', ') || '-'}</td>
                 ${roleMeta.canSeePrices ? `<td class="num"><strong>${formatIDR(calc.components[3].total)}</strong></td>` : ''}
               </tr>
               <tr>
-                <td><strong>4. Aksesoris &amp; Hardware</strong></td>
+                <td><strong>Aksesoris &amp; Hardware</strong></td>
                 <td>${calc.components[4].items.map((a) => `${esc(a.description || a.code)} (${a.qty} ${esc(a.unit || 'Pcs')})`).join(', ') || '-'}</td>
                 ${roleMeta.canSeePrices ? `<td class="num"><strong>${formatIDR(calc.components[4].total)}</strong></td>` : ''}
               </tr>
               <tr>
-                <td><strong>5. Powder Coating</strong></td>
+                <td><strong>Powder Coating</strong></td>
                 <td>${esc(project.bom?.coating?.type || 'none')} (${formatNum(calc.components[5].weightForCoating, 2)} kg)</td>
                 ${roleMeta.canSeePrices ? `<td class="num"><strong>${formatIDR(calc.components[5].total)}</strong></td>` : ''}
               </tr>
               <tr>
-                <td><strong>6. Wooden / Teak</strong></td>
+                <td><strong>Wooden / Teak</strong></td>
                 <td>${calc.components[6].items.map((t) => `${esc(t.teakType)} — ${esc(t.description)} (qty ${t.qty})`).join(', ') || '-'}</td>
                 ${roleMeta.canSeePrices ? `<td class="num"><strong>${formatIDR(calc.components[6].total)}</strong></td>` : ''}
               </tr>
               <tr>
-                <td><strong>7. Packing</strong></td>
+                <td><strong>Packing</strong></td>
                 <td>${esc(calc.components[7].tierLabel)}</td>
                 ${roleMeta.canSeePrices ? `<td class="num"><strong>${formatIDR(calc.components[7].total)}</strong></td>` : ''}
               </tr>
@@ -1833,7 +1855,7 @@ export function renderMasterSettings(state, store) {
         <div class="field"><label>Rangka Full Weaving (Rp/kg)</label><input type="number" name="frameFullWeavingPrice" class="input" value="${s.frameFullWeavingPrice}" ${canEdit ? '' : 'disabled'} /></div>
         <div class="field"><label>Rangka Exposed (Rp/kg)</label><input type="number" name="frameExposedPrice" class="input" value="${s.frameExposedPrice}" ${canEdit ? '' : 'disabled'} /></div>
         <div class="field"><label>Ongkos exposed (Rp/kg)</label><input type="number" name="frameLaborPrice" class="input" value="${s.frameLaborPrice}" ${canEdit ? '' : 'disabled'} /></div>
-        <div class="field"><label>Ongkos Rangka full weave (Rp/kg)</label><input type="number" name="frameFullWeavingLaborPrice" class="input" value="${s.frameFullWeavingLaborPrice ?? s.frameLaborPrice ?? 30000}" ${canEdit ? '' : 'disabled'} /></div>
+        <div class="field"><label>Ongkos Rangka full weave (Rp/kg)</label><input type="number" name="frameFullWeavingLaborPrice" class="input" value="${s.frameFullWeavingLaborPrice ?? 25000}" ${canEdit ? '' : 'disabled'} /></div>
         <div class="field"><label>Ongkos Tyrus (Rp/pcs)</label><input type="number" name="tyrusPrice" class="input" value="${s.tyrusPrice}" ${canEdit ? '' : 'disabled'} /></div>
         <div class="field"><label>Coating Std Full Weaving (Rp/kg)</label><input type="number" name="coatingStdPrice" class="input" value="${s.coatingStdPrice}" ${canEdit ? '' : 'disabled'} /></div>
         <div class="field"><label>Coating Wood Grain (Rp/kg)</label><input type="number" name="coatingWoodGrainPrice" class="input" value="${s.coatingWoodGrainPrice}" ${canEdit ? '' : 'disabled'} /></div>

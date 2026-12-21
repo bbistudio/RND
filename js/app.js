@@ -214,7 +214,7 @@ function getPageMeta(route) {
     case 'projects':
       return { title: 'Proyek R&D & BOM Builder', subtitle: 'Alur 5 tahap pengembangan produk & pengisian komponen material.' };
     case 'project_detail':
-      return { title: 'Lembar Kerja Proyek & BOM (7 Komponen)', subtitle: 'Pengisian spesifikasi teknis, susut, gambar referensi & approval.' };
+      return { title: 'Lembar Kerja Proyek & BOM', subtitle: 'Pengisian spesifikasi teknis, susut, gambar referensi & approval.' };
     case 'costing':
       return { title: 'Kalkulasi Costing & HPP', subtitle: 'Rincian 7 komponen HPP, Beban Produksi & konversi Kurs USD.' };
     case 'materials':

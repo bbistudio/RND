@@ -404,7 +404,7 @@ export class SupabaseSync {
       frame_full_weaving_price: ms.frameFullWeavingPrice,
       frame_exposed_price: ms.frameExposedPrice,
       frame_labor_price: ms.frameLaborPrice,
-      frame_full_weaving_labor_price: ms.frameFullWeavingLaborPrice ?? ms.frameLaborPrice ?? 30000,
+      frame_full_weaving_labor_price: ms.frameFullWeavingLaborPrice ?? 25000,
       tyrus_price: ms.tyrusPrice,
       coating_std_price: ms.coatingStdPrice,
       coating_wood_grain_price: ms.coatingWoodGrainPrice,

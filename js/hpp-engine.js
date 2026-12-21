@@ -45,7 +45,7 @@ export function createDefaultMasterSettings() {
     frameFullWeavingPrice: 121000,      // Rp/kg
     frameExposedPrice: 141000,          // Rp/kg
     frameLaborPrice: 30000,             // Ongkos exposed (Rp/kg)
-    frameFullWeavingLaborPrice: 30000,  // Ongkos Rangka full weave (Rp/kg)
+    frameFullWeavingLaborPrice: 25000,  // Ongkos Rangka full weave (Rp/kg)
     tyrusPrice: 50000,                  // Rp/pcs
     coatingStdPrice: 15000,             // Rp/kg
     coatingWoodGrainPrice: 35000,       // Rp/kg
@@ -134,7 +134,8 @@ export function calculateProjectCosting(project, ratesOverride = null) {
     const wastePct = Math.max(0, Number(item.wastePct) || 0);
     const grossWeightKg = netWeightKg * (1 + wastePct / 100);
     const materialCost = grossWeightKg * materialRate;
-    const laborCost = grossWeightKg * laborRate;
+    // Ongkos rangka dihitung dari total berat bersih × tarif ongkos (Full Weave / Exposed)
+    const laborCost = netWeightKg * laborRate;
     const subtotal = materialCost + laborCost;
 
     return {
@@ -153,8 +154,16 @@ export function calculateProjectCosting(project, ratesOverride = null) {
   const totalPipeNetKg = frameItems.reduce((s, x) => s + x.netWeightKg, 0);
   const totalPipeGrossKg = frameItems.reduce((s, x) => s + x.grossWeightKg, 0);
   const totalPipeBatang = frameItems.reduce((s, x) => s + x.batangCount, 0);
+  const aluNetKg = frameItems
+    .filter((x) => (x.metalGroup || 'Aluminium') === 'Aluminium')
+    .reduce((s, x) => s + x.netWeightKg, 0);
+  const ironNetKg = frameItems
+    .filter((x) => (x.metalGroup || 'Aluminium') !== 'Aluminium')
+    .reduce((s, x) => s + x.netWeightKg, 0);
+  const frameMaterialTotal = totalPipeGrossKg * materialRate;
+  const frameLaborTotal = totalPipeNetKg * laborRate;
   const tyrusCost = tyrusQty * Number(rates.tyrusPrice);
-  const comp1Total = frameItems.reduce((s, x) => s + x.subtotal, 0) + tyrusCost;
+  const comp1Total = frameMaterialTotal + frameLaborTotal + tyrusCost;
 
   // 2. Material Anyaman
   const weavingMatItems = (bom.weavingMaterials || []).map((item) => {
@@ -240,6 +249,12 @@ export function calculateProjectCosting(project, ratesOverride = null) {
         total: comp1Total,
         items: frameItems,
         frameConstruction,
+        materialRate,
+        laborRate,
+        frameMaterialTotal,
+        frameLaborTotal,
+        aluNetKg,
+        ironNetKg,
         tyrusQty,
         tyrusCost,
       },
