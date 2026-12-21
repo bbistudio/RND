@@ -174,13 +174,13 @@ export async function downloadProductCardJpeg(project, showPrices = false) {
     drawRoundedRect(ctx, 660, 728, 664, 152, 12, '#ecfdf5', '#10b981');
     ctx.fillStyle = '#065f46';
     ctx.font = '700 15px Inter, Arial, sans-serif';
-    ctx.fillText('RINGKASAN HPP & HARGA EX-WORK (COSTING / APPROVED)', 684, 760);
+    ctx.fillText('RINGKASAN HPP PRODUKSI (COSTING / APPROVED)', 684, 760);
 
     const cols = [
       ['HPP Murni', formatIDR(calc.pureHpp)],
       ['Beban Produksi', formatIDR(calc.overheadCost)],
-      ['Total HPP', formatIDR(calc.totalHpp)],
-      [`Ex-Work (${calc.targetMarginPct}%)`, `${formatIDR(calc.exworkIdr)} / ${formatUSD(calc.exworkUsd)}`],
+      ['Total HPP (IDR)', formatIDR(calc.totalHpp)],
+      ['Total HPP (USD)', `${formatUSD(calc.totalHppUsd)} (Kurs ${formatIDR(calc.exchangeRateUsd)})`],
     ];
     let py = 794;
     for (const [label, val] of cols) {
@@ -282,9 +282,9 @@ export function buildPrintableHtml(project, docType, canSeePrices) {
           <tfoot>
             <tr><td colspan="2"><strong>HPP Murni per Unit (Komponen 1–7)</strong></td><td class="num"><strong>${formatIDR(calc.pureHpp)}</strong></td></tr>
             <tr><td colspan="2">Beban Produksi / Overhead (${calc.overheadTierLabel})</td><td class="num">${formatIDR(calc.overheadCost)}</td></tr>
-            <tr class="highlight-row"><td colspan="2"><strong>TOTAL HPP PRODUKSI</strong></td><td class="num"><strong>${formatIDR(calc.totalHpp)}</strong></td></tr>
-            <tr><td colspan="2">Target Margin: <strong>${calc.targetMarginPct}%</strong> &bull; Kurs: <strong>${formatIDR(calc.exchangeRateUsd)}/USD</strong></td><td class="num">Ex-Work: <strong>${formatIDR(calc.exworkIdr)}</strong></td></tr>
-            <tr class="highlight-row"><td colspan="2"><strong>Harga Ex-Work (USD)</strong></td><td class="num"><strong>${formatUSD(calc.exworkUsd)}</strong></td></tr>
+            <tr class="highlight-row"><td colspan="2"><strong>TOTAL HPP PRODUKSI (IDR)</strong></td><td class="num"><strong>${formatIDR(calc.totalHpp)}</strong></td></tr>
+            <tr><td colspan="2">Kurs Standar R&amp;D</td><td class="num"><strong>${formatIDR(calc.exchangeRateUsd)} / USD</strong></td></tr>
+            <tr class="highlight-row"><td colspan="2"><strong>TOTAL HPP PRODUKSI (USD)</strong></td><td class="num"><strong>${formatUSD(calc.totalHppUsd)}</strong></td></tr>
           </tfoot>
         </table>
 

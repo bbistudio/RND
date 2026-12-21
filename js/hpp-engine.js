@@ -42,15 +42,14 @@ export const RND_STAGES = [
 
 export function createDefaultMasterSettings() {
   return {
-    frameFullWeavingPrice: 121000, // Rp/kg
-    frameExposedPrice: 141000,     // Rp/kg
-    frameLaborPrice: 30000,        // Rp/kg
-    tyrusPrice: 50000,             // Rp/pcs
-    coatingStdPrice: 15000,        // Rp/kg
-    coatingWoodGrainPrice: 35000,  // Rp/kg
-    exchangeRateUsd: 16000,        // Rp per 1 USD
-    defaultMarginPct: 30,          // %
-    defaultFobAddonUsd: 12,        // USD per unit
+    frameFullWeavingPrice: 121000,      // Rp/kg
+    frameExposedPrice: 141000,          // Rp/kg
+    frameLaborPrice: 30000,             // Ongkos exposed (Rp/kg)
+    frameFullWeavingLaborPrice: 30000,  // Ongkos Rangka full weave (Rp/kg)
+    tyrusPrice: 50000,                  // Rp/pcs
+    coatingStdPrice: 15000,             // Rp/kg
+    coatingWoodGrainPrice: 35000,       // Rp/kg
+    exchangeRateUsd: 16000,             // Rp per 1 USD
     packingTiers: [
       { id: 'kursi', label: 'Kursi', price: 30000 },
       { id: 'kursi_bar', label: 'Kursi Bar', price: 30000 },
@@ -117,7 +116,9 @@ export function calculateProjectCosting(project, ratesOverride = null) {
     : rawFrames.reduce((s, f) => s + Math.max(0, Number(f.tyrusQty) || 0), 0);
 
   const materialRate = isExposed ? Number(rates.frameExposedPrice) : Number(rates.frameFullWeavingPrice);
-  const laborRate = Number(rates.frameLaborPrice);
+  const laborRate = isExposed
+    ? Number(rates.frameLaborPrice)
+    : Number(rates.frameFullWeavingLaborPrice ?? rates.frameLaborPrice);
 
   const frameItems = rawFrames.map((item) => {
     const lengthCm = Math.max(0, Number(item.lengthCm) || 0);
@@ -228,15 +229,8 @@ export function calculateProjectCosting(project, ratesOverride = null) {
   const totalHpp = pureHpp + overheadCost;
 
   const costingCfg = project.costing || {};
-  const targetMarginPct = Math.min(95, Math.max(0, Number(costingCfg.targetMarginPct ?? rates.defaultMarginPct ?? 30)));
   const exchangeRateUsd = Math.max(1, Number(costingCfg.exchangeRateUsd ?? rates.exchangeRateUsd ?? 16000));
-  const fobAddonUsd = Math.max(0, Number(costingCfg.fobAddonUsd ?? rates.defaultFobAddonUsd ?? 12));
-
-  const marginDivisor = 1 - targetMarginPct / 100;
-  const exworkIdr = marginDivisor > 0 ? totalHpp / marginDivisor : totalHpp;
-  const exworkUsd = exworkIdr / exchangeRateUsd;
-  const fobUsd = exworkUsd + fobAddonUsd;
-  const grossProfitIdr = exworkIdr - totalHpp;
+  const totalHppUsd = totalHpp / exchangeRateUsd;
 
   return {
     components: {
@@ -267,13 +261,15 @@ export function calculateProjectCosting(project, ratesOverride = null) {
     overheadTierLabel,
     overheadCost,
     totalHpp,
-    targetMarginPct,
     exchangeRateUsd,
-    fobAddonUsd,
-    exworkIdr,
-    exworkUsd,
-    fobUsd,
-    grossProfitIdr,
+    totalHppUsd,
+    // Legacy aliases without margin or FOB add-on
+    targetMarginPct: 0,
+    fobAddonUsd: 0,
+    exworkIdr: totalHpp,
+    exworkUsd: totalHppUsd,
+    fobUsd: totalHppUsd,
+    grossProfitIdr: 0,
   };
 }
 

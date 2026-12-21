@@ -191,6 +191,7 @@ grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on all tables in schema public to anon, authenticated;
 
 alter table public.master_settings add column if not exists admin_pin text;
+alter table public.master_settings add column if not exists frame_full_weaving_labor_price numeric(14,2) not null default 30000;
 
 create or replace function public.handle_new_auth_user()
 returns trigger

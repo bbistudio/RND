@@ -216,7 +216,7 @@ function getPageMeta(route) {
     case 'project_detail':
       return { title: 'Lembar Kerja Proyek & BOM (7 Komponen)', subtitle: 'Pengisian spesifikasi teknis, susut, gambar referensi & approval.' };
     case 'costing':
-      return { title: 'Kalkulasi Costing & Margin', subtitle: 'Simulasi HPP, Beban Produksi, Ex-Work IDR/USD & FOB USD.' };
+      return { title: 'Kalkulasi Costing & HPP', subtitle: 'Rincian 7 komponen HPP, Beban Produksi & konversi Kurs USD.' };
     case 'materials':
       return { title: 'Master Data Material (3 CSV Terpisah)', subtitle: 'Aksesoris, Pipa Alu/Iron/SS, dan Profil Synthetic Rattan / Rope.' };
     case 'tasks':
@@ -1745,12 +1745,11 @@ function bindEvents() {
       ms.frameFullWeavingPrice = Number(fd.get('frameFullWeavingPrice')) || 0;
       ms.frameExposedPrice = Number(fd.get('frameExposedPrice')) || 0;
       ms.frameLaborPrice = Number(fd.get('frameLaborPrice')) || 0;
+      ms.frameFullWeavingLaborPrice = Number(fd.get('frameFullWeavingLaborPrice')) || 0;
       ms.tyrusPrice = Number(fd.get('tyrusPrice')) || 0;
       ms.coatingStdPrice = Number(fd.get('coatingStdPrice')) || 0;
       ms.coatingWoodGrainPrice = Number(fd.get('coatingWoodGrainPrice')) || 0;
       ms.exchangeRateUsd = Number(fd.get('exchangeRateUsd')) || 16000;
-      ms.defaultMarginPct = Number(fd.get('defaultMarginPct')) || 30;
-      ms.defaultFobAddonUsd = Number(fd.get('defaultFobAddonUsd')) || 12;
 
       form.querySelectorAll('[data-packing-tier]').forEach((inp) => {
         const i = Number(inp.dataset.packingTier);
@@ -1854,9 +1853,7 @@ function bindEvents() {
           qcNotes: '',
         },
         costing: {
-          targetMarginPct: store.db.masterSettings.defaultMarginPct,
           exchangeRateUsd: store.db.masterSettings.exchangeRateUsd,
-          fobAddonUsd: store.db.masterSettings.defaultFobAddonUsd,
         },
       };
 

@@ -398,20 +398,21 @@ export class SupabaseSync {
     }
     store.db.pendingDeletes = [];
 
-    // 1. Master Settings (including synced Admin password)
+    // 1. Master Settings (including synced Admin password & full weave labor rate)
     const masterRow = {
       id: 'default',
       frame_full_weaving_price: ms.frameFullWeavingPrice,
       frame_exposed_price: ms.frameExposedPrice,
       frame_labor_price: ms.frameLaborPrice,
+      frame_full_weaving_labor_price: ms.frameFullWeavingLaborPrice ?? ms.frameLaborPrice ?? 30000,
       tyrus_price: ms.tyrusPrice,
       coating_std_price: ms.coatingStdPrice,
       coating_wood_grain_price: ms.coatingWoodGrainPrice,
       packing_tiers_json: ms.packingTiers,
       overhead_tiers_json: ms.overheadTiers,
       exchange_rate_usd: ms.exchangeRateUsd,
-      default_margin_pct: ms.defaultMarginPct,
-      default_fob_addon_usd: ms.defaultFobAddonUsd,
+      default_margin_pct: 0,
+      default_fob_addon_usd: 0,
       updated_at: new Date().toISOString(),
     };
     if (adminUser?.pin) {
@@ -420,9 +421,10 @@ export class SupabaseSync {
     try {
       await this.upsertRows(cfg, 'master_settings', [masterRow], 'id');
     } catch (err) {
-      // Fallback if admin_pin column hasn't been added to Supabase SQL yet
-      if (String(err.message || '').includes('admin_pin')) {
+      const msg = String(err.message || '');
+      if (msg.includes('admin_pin') || msg.includes('frame_full_weaving_labor_price')) {
         delete masterRow.admin_pin;
+        delete masterRow.frame_full_weaving_labor_price;
         await this.upsertRows(cfg, 'master_settings', [masterRow], 'id');
       } else {
         throw err;
@@ -615,14 +617,15 @@ export class SupabaseSync {
         frameFullWeavingPrice: Number(m.frame_full_weaving_price),
         frameExposedPrice: Number(m.frame_exposed_price),
         frameLaborPrice: Number(m.frame_labor_price),
+        frameFullWeavingLaborPrice: m.frame_full_weaving_labor_price !== undefined && m.frame_full_weaving_labor_price !== null
+          ? Number(m.frame_full_weaving_labor_price)
+          : (store.db.masterSettings.frameFullWeavingLaborPrice ?? Number(m.frame_labor_price)),
         tyrusPrice: Number(m.tyrus_price),
         coatingStdPrice: Number(m.coating_std_price),
         coatingWoodGrainPrice: Number(m.coating_wood_grain_price),
         packingTiers: m.packing_tiers_json || store.db.masterSettings.packingTiers,
         overheadTiers: m.overhead_tiers_json || store.db.masterSettings.overheadTiers,
         exchangeRateUsd: Number(m.exchange_rate_usd),
-        defaultMarginPct: Number(m.default_margin_pct),
-        defaultFobAddonUsd: Number(m.default_fob_addon_usd),
       };
       if (m.admin_pin) {
         const adminIdx = (store.db.users || []).findIndex((u) => u.id === 'u_admin' || u.role === 'admin');

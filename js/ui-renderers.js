@@ -219,8 +219,8 @@ export function renderDashboard(state, store) {
   const pendingProjects = allProjects.filter((p) => p.status !== 'approved');
   const waitingApproval = allProjects.filter((p) => p.status === 'waiting_owner_approval');
 
-  const avgFob = approvedProjects.length
-    ? approvedProjects.reduce((s, p) => s + calculateProjectCosting(p).fobUsd, 0) / approvedProjects.length
+  const avgHppUsd = approvedProjects.length
+    ? approvedProjects.reduce((s, p) => s + calculateProjectCosting(p).totalHppUsd, 0) / approvedProjects.length
     : 0;
 
   const kpiTile = (label, value, sub, iconSvg) => `
@@ -239,8 +239,8 @@ export function renderDashboard(state, store) {
       <div class="kpi-grid">
         ${kpiTile('Kartu Approved (Produksi)', approvedProjects.length, 'Snapshot HPP terkunci untuk Sales &amp; Produksi', ICONS.tasks)}
         ${kpiTile('Menunggu Approval Owner', waitingApproval.length, 'Siap cetak form pengajuan HPP', ICONS.audit)}
-        ${kpiTile('Proyek R&amp;D Pending', pendingProjects.length, 'Tahap 1–4 dalam proses workshop', ICONS.projects)}
-        ${kpiTile('Rata-rata FOB Approved', formatUSD(avgFob), 'Berdasarkan kurs snapshot masing-masing kartu', ICONS.costing)}
+        ${kpiTile('Proyek R&amp;D Pending', pendingProjects.length, 'Dalam proses workshop &amp; costing', ICONS.projects)}
+        ${kpiTile('Rata-rata HPP Approved', formatUSD(avgHppUsd), 'Berdasarkan kurs snapshot masing-masing kartu', ICONS.costing)}
       </div>
     `
     : `
@@ -310,16 +310,16 @@ export function renderDashboard(state, store) {
           ${roleMeta.canSeePrices ? `
             <div class="bento-cell span-3 project-price-strip">
               <div>
-                <small>Total HPP</small>
+                <small>HPP Murni</small>
+                <strong class="num">${formatIDR(calc.pureHpp)}</strong>
+              </div>
+              <div>
+                <small>Total HPP (IDR)</small>
                 <strong class="num">${formatIDR(calc.totalHpp)}</strong>
               </div>
               <div>
-                <small>Ex-Work (USD)</small>
-                <strong class="num">${formatUSD(calc.exworkUsd)}</strong>
-              </div>
-              <div>
-                <small>FOB Final (USD)</small>
-                <strong class="num" style="color:var(--accent);">${formatUSD(calc.fobUsd)}</strong>
+                <small>Total HPP (USD)</small>
+                <strong class="num" style="color:var(--accent);">${formatUSD(calc.totalHppUsd)}</strong>
               </div>
             </div>
           ` : `
@@ -450,7 +450,7 @@ export function renderProjectsList(state, store) {
               <th>Dimensi (cm)</th>
               <th>Tahap R&amp;D</th>
               <th>Status</th>
-              ${roleMeta.canSeePrices ? '<th class="num">Total HPP</th><th class="num">FOB (USD)</th>' : '<th class="num">Pipa (Btg)</th><th class="num">Anyaman (Kg)</th>'}
+              ${roleMeta.canSeePrices ? '<th class="num">Total HPP</th><th class="num">HPP (USD)</th>' : '<th class="num">Pipa (Btg)</th><th class="num">Anyaman (Kg)</th>'}
               <th>Aksi</th>
             </tr>
           </thead>
@@ -469,7 +469,7 @@ export function renderProjectsList(state, store) {
                   <td>${statusBadge(p.status)}</td>
                   ${roleMeta.canSeePrices ? `
                     <td class="num"><strong>${formatIDR(calc.totalHpp)}</strong></td>
-                    <td class="num"><strong>${formatUSD(calc.fobUsd)}</strong></td>
+                    <td class="num"><strong>${formatUSD(calc.totalHppUsd)}</strong></td>
                   ` : `
                     <td class="num">${formatNum(calc.quantities.totalPipeBatang, 2)}</td>
                     <td class="num">${formatNum(calc.quantities.totalWeavingGrossKg, 2)}</td>
@@ -518,7 +518,7 @@ const STAGE_THEME_META = {
   },
   4: {
     badge: 'Finalisasi HPP',
-    desc: 'Tinjau struktur biaya 7 komponen, simulasi margin Ex-Work, cetak Form Approval / Spec Workshop, dan kunci persetujuan produksi.',
+    desc: 'Tinjau struktur biaya 7 komponen, konversi kurs USD, cetak Form Approval / Spec Workshop, dan kunci persetujuan produksi.',
   },
 };
 
@@ -719,12 +719,12 @@ export function renderProjectDetail(state, store) {
         <div class="kpi-card">
           <div class="kpi-label">Total HPP Produksi</div>
           <div class="kpi-value num">${formatIDR(calc.totalHpp)}</div>
-          <div class="kpi-sub">Ex-Work (${calc.targetMarginPct}%): ${formatIDR(calc.exworkIdr)}</div>
+          <div class="kpi-sub">HPP Murni + Beban Produksi</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Harga Ex-Work / FOB (USD)</div>
-          <div class="kpi-value num">${formatUSD(calc.exworkUsd)} <span style="font-size:14px;color:var(--muted);">/ ${formatUSD(calc.fobUsd)}</span></div>
-          <div class="kpi-sub">Kurs ${formatIDR(calc.exchangeRateUsd)} &bull; Add-on ${formatUSD(calc.fobAddonUsd)}</div>
+          <div class="kpi-label">Total HPP (USD)</div>
+          <div class="kpi-value num">${formatUSD(calc.totalHppUsd)}</div>
+          <div class="kpi-sub">Kurs ${formatIDR(calc.exchangeRateUsd)} / USD</div>
         </div>
       </div>
     ` : `
@@ -1212,12 +1212,12 @@ export function renderProjectDetail(state, store) {
           <div class="kpi-card">
             <div class="kpi-label">Total HPP Produksi</div>
             <div class="kpi-value num">${formatIDR(calc.totalHpp)}</div>
-            <div class="kpi-sub">Ex-Work IDR: ${formatIDR(calc.exworkIdr)}</div>
+            <div class="kpi-sub">HPP Murni + Beban Produksi</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Harga Ex-Work (USD)</div>
-            <div class="kpi-value num" style="color:var(--accent);">${formatUSD(calc.exworkUsd)}</div>
-            <div class="kpi-sub">Margin ${calc.targetMarginPct}% &bull; Kurs ${formatIDR(calc.exchangeRateUsd)}</div>
+            <div class="kpi-label">Total HPP (USD)</div>
+            <div class="kpi-value num" style="color:var(--accent);">${formatUSD(calc.totalHppUsd)}</div>
+            <div class="kpi-sub">Kurs ${formatIDR(calc.exchangeRateUsd)} / USD</div>
           </div>
         </div>
 
@@ -1247,27 +1247,22 @@ export function renderProjectDetail(state, store) {
           <div class="card">
             <div class="card-header">
               <div>
-                <h3 class="card-title">Finalisasi Margin &amp; Pengajuan Owner</h3>
-                <p class="card-subtitle">Atur margin &amp; kurs final lalu cetak form tanda tangan fisik Owner.</p>
+                <h3 class="card-title">Finalisasi Kurs &amp; Pengajuan Owner</h3>
+                <p class="card-subtitle">Atur kurs final lalu cetak form tanda tangan fisik Owner.</p>
               </div>
               ${statusBadge(project.status)}
             </div>
 
             <div class="form-grid" style="margin-bottom:14px;">
               <div class="field">
-                <label>Target Margin (%)</label>
-                <input type="number" step="0.5" min="0" max="90" class="input" value="${calc.targetMarginPct}" ${canEditCostingInStage4 ? '' : 'disabled'} data-costing-id="${esc(project.id)}" data-costing-field="targetMarginPct" />
-              </div>
-              <div class="field">
                 <label>Kurs Standar (IDR / USD)</label>
                 <input type="number" step="100" min="1000" class="input" value="${calc.exchangeRateUsd}" ${canEditCostingInStage4 ? '' : 'disabled'} data-costing-id="${esc(project.id)}" data-costing-field="exchangeRateUsd" />
               </div>
             </div>
 
-            <div class="project-price-strip" style="grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:14px;">
-              <div><small>Ex-Work (IDR)</small><strong class="num">${formatIDR(calc.exworkIdr)}</strong></div>
-              <div><small>Profit Kotor / Unit</small><strong class="num" style="color:#059669;">${formatIDR(calc.grossProfitIdr)}</strong></div>
-              <div><small>Ex-Work (USD)</small><strong class="num" style="color:var(--accent);">${formatUSD(calc.exworkUsd)}</strong></div>
+            <div class="project-price-strip" style="grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
+              <div><small>Total HPP (IDR)</small><strong class="num">${formatIDR(calc.totalHpp)}</strong></div>
+              <div><small>Total HPP (USD)</small><strong class="num" style="color:var(--accent);">${formatUSD(calc.totalHppUsd)}</strong></div>
             </div>
 
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -1455,7 +1450,7 @@ export function renderCostingModule(state, store) {
     <div class="card" style="margin-bottom:16px;">
       <div class="card-header">
         <div>
-          <h3 class="card-title">Simulator Costing, Margin &amp; Harga Ex-Work / FOB</h3>
+          <h3 class="card-title">Kalkulasi Costing &amp; Konversi Kurs HPP</h3>
           <p class="card-subtitle">Menggunakan formula terkunci <code>hpp-formula-guard</code> dan tarif snapshot masing-masing proyek.</p>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -1498,38 +1493,22 @@ export function renderCostingModule(state, store) {
         </div>
 
         <div style="background:var(--surface-soft);border:1px solid var(--line);border-radius:14px;padding:18px;">
-          <h4 style="margin-bottom:12px;">Parameter Simulasi Harga Jual</h4>
+          <h4 style="margin-bottom:12px;">Parameter Kurs HPP</h4>
           <div class="form-grid" style="margin-bottom:16px;">
-            <div class="field">
-              <label>Target Margin (%)</label>
-              <input type="number" step="0.5" min="0" max="90" class="input" value="${calc.targetMarginPct}" ${canEdit ? '' : 'disabled'} data-costing-id="${esc(project.id)}" data-costing-field="targetMarginPct" />
-            </div>
             <div class="field">
               <label>Kurs Standar R&amp;D (IDR / USD)</label>
               <input type="number" step="100" min="1000" class="input" value="${calc.exchangeRateUsd}" ${canEdit ? '' : 'disabled'} data-costing-id="${esc(project.id)}" data-costing-field="exchangeRateUsd" />
-            </div>
-            <div class="field">
-              <label>Trucking, Dokumen &amp; Stuffing (USD/unit)</label>
-              <input type="number" step="0.5" min="0" class="input" value="${calc.fobAddonUsd}" ${canEdit ? '' : 'disabled'} data-costing-id="${esc(project.id)}" data-costing-field="fobAddonUsd" />
             </div>
           </div>
 
           <div class="project-price-strip" style="grid-template-columns:1fr 1fr;gap:12px;padding:14px;">
             <div>
-              <small>Harga Ex-Work (IDR)</small>
-              <strong class="num" style="font-size:16px;">${formatIDR(calc.exworkIdr)}</strong>
+              <small>Total HPP (IDR)</small>
+              <strong class="num" style="font-size:16px;">${formatIDR(calc.totalHpp)}</strong>
             </div>
             <div>
-              <small>Profit Kotor / Unit</small>
-              <strong class="num" style="font-size:16px;color:#059669;">${formatIDR(calc.grossProfitIdr)}</strong>
-            </div>
-            <div>
-              <small>Harga Ex-Work (USD)</small>
-              <strong class="num" style="font-size:18px;">${formatUSD(calc.exworkUsd)}</strong>
-            </div>
-            <div>
-              <small>Harga FOB Final (USD)</small>
-              <strong class="num" style="font-size:18px;color:var(--accent);">${formatUSD(calc.fobUsd)}</strong>
+              <small>Total HPP (USD)</small>
+              <strong class="num" style="font-size:18px;color:var(--accent);">${formatUSD(calc.totalHppUsd)}</strong>
             </div>
           </div>
 
@@ -1845,7 +1824,7 @@ export function renderMasterSettings(state, store) {
       <div class="card-header">
         <div>
           <h3 class="card-title">Tarif Standar Mesin HPP (<code>hpp-formula-guard</code>)</h3>
-          <p class="card-subtitle">Konfigurasi tarif pipa rangka, tyrus, powder coating, kurs USD &amp; margin default.</p>
+          <p class="card-subtitle">Konfigurasi tarif pipa rangka, tyrus, powder coating &amp; kurs USD.</p>
         </div>
         ${canEdit ? `<button type="submit" class="btn btn-primary">Simpan Master Tarif</button>` : '<span class="badge badge-slate">Read-Only (Hanya Admin)</span>'}
       </div>
@@ -1853,13 +1832,12 @@ export function renderMasterSettings(state, store) {
       <div class="form-grid" style="margin-bottom:18px;">
         <div class="field"><label>Rangka Full Weaving (Rp/kg)</label><input type="number" name="frameFullWeavingPrice" class="input" value="${s.frameFullWeavingPrice}" ${canEdit ? '' : 'disabled'} /></div>
         <div class="field"><label>Rangka Exposed (Rp/kg)</label><input type="number" name="frameExposedPrice" class="input" value="${s.frameExposedPrice}" ${canEdit ? '' : 'disabled'} /></div>
-        <div class="field"><label>Ongkos Rangka (Rp/kg)</label><input type="number" name="frameLaborPrice" class="input" value="${s.frameLaborPrice}" ${canEdit ? '' : 'disabled'} /></div>
+        <div class="field"><label>Ongkos exposed (Rp/kg)</label><input type="number" name="frameLaborPrice" class="input" value="${s.frameLaborPrice}" ${canEdit ? '' : 'disabled'} /></div>
+        <div class="field"><label>Ongkos Rangka full weave (Rp/kg)</label><input type="number" name="frameFullWeavingLaborPrice" class="input" value="${s.frameFullWeavingLaborPrice ?? s.frameLaborPrice ?? 30000}" ${canEdit ? '' : 'disabled'} /></div>
         <div class="field"><label>Ongkos Tyrus (Rp/pcs)</label><input type="number" name="tyrusPrice" class="input" value="${s.tyrusPrice}" ${canEdit ? '' : 'disabled'} /></div>
         <div class="field"><label>Coating Std Full Weaving (Rp/kg)</label><input type="number" name="coatingStdPrice" class="input" value="${s.coatingStdPrice}" ${canEdit ? '' : 'disabled'} /></div>
         <div class="field"><label>Coating Wood Grain (Rp/kg)</label><input type="number" name="coatingWoodGrainPrice" class="input" value="${s.coatingWoodGrainPrice}" ${canEdit ? '' : 'disabled'} /></div>
         <div class="field"><label>Kurs Standar R&amp;D (Rp/USD)</label><input type="number" name="exchangeRateUsd" class="input" value="${s.exchangeRateUsd}" ${canEdit ? '' : 'disabled'} /></div>
-        <div class="field"><label>Default Margin (%)</label><input type="number" step="0.5" name="defaultMarginPct" class="input" value="${s.defaultMarginPct}" ${canEdit ? '' : 'disabled'} /></div>
-        <div class="field"><label>Default FOB Add-on (USD)</label><input type="number" step="0.5" name="defaultFobAddonUsd" class="input" value="${s.defaultFobAddonUsd}" ${canEdit ? '' : 'disabled'} /></div>
       </div>
 
       <div class="grid-2">
