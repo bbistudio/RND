@@ -132,6 +132,9 @@ export function calculateProjectCosting(project, ratesOverride = null) {
       : Math.max(0, Number(item.manualNetWeightKg) || 0);
 
     const wastePct = Math.max(0, Number(item.wastePct) || 0);
+    const grossLengthCm = lengthCm * (1 + wastePct / 100);
+    const wastePerBatangCm = STANDARD_PIPE_LENGTH_CM * (wastePct / 100);
+    const grossLengthPerBatangCm = STANDARD_PIPE_LENGTH_CM + wastePerBatangCm;
     const grossWeightKg = netWeightKg * (1 + wastePct / 100);
     const materialCost = grossWeightKg * materialRate;
     // Ongkos rangka dihitung dari total berat bersih × tarif ongkos (Full Weave / Exposed)
@@ -142,6 +145,9 @@ export function calculateProjectCosting(project, ratesOverride = null) {
       ...item,
       batangCount,
       netWeightKg,
+      grossLengthCm,
+      wastePerBatangCm,
+      grossLengthPerBatangCm,
       grossWeightKg,
       materialRate,
       laborRate,

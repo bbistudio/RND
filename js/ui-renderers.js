@@ -791,6 +791,7 @@ export function renderProjectDetail(state, store) {
                 <th class="num">Batang</th>
                 <th class="num">Berat Bersih (kg)</th>
                 <th class="num">Susut (%)</th>
+                <th class="num">Panjang Kotor (cm)</th>
                 <th class="num">Berat Kotor (kg)</th>
                 ${roleMeta.canSeePrices ? '<th class="num">Subtotal Pipa</th>' : ''}
                 ${canEdit ? '<th></th>' : ''}
@@ -827,12 +828,16 @@ export function renderProjectDetail(state, store) {
                     }
                   </td>
                   <td class="num"><input type="number" step="0.5" class="input" style="width:74px;text-align:right;" value="${f.wastePct || 0}" ${canEdit ? '' : 'disabled'} data-bom-frame="${idx}" data-field="wastePct" /></td>
+                  <td class="num" style="white-space:nowrap;">
+                    <strong>${formatNum(f.grossLengthCm, 1)}</strong>
+                    <div style="font-size:10.5px;color:var(--muted);">1 btg (${STANDARD_PIPE_LENGTH_CM}): ${formatNum(f.grossLengthPerBatangCm, 1)} cm (+${formatNum(f.wastePerBatangCm, 1)})</div>
+                  </td>
                   <td class="num"><strong>${formatNum(f.grossWeightKg, 3)}</strong></td>
                   ${roleMeta.canSeePrices ? `<td class="num"><strong>${formatIDR(f.subtotal)}</strong></td>` : ''}
                   ${canEdit ? `<td><button type="button" class="btn btn-sm btn-danger" data-action="del-bom-item" data-group="frames" data-idx="${idx}">Hapus</button></td>` : ''}
                 </tr>
               `;
-              }).join('') || `<tr><td colspan="8" style="text-align:center;color:var(--muted);">Belum ada item rangka.</td></tr>`}
+              }).join('') || `<tr><td colspan="9" style="text-align:center;color:var(--muted);">Belum ada item rangka.</td></tr>`}
             </tbody>
           </table>
         </div>
