@@ -62,6 +62,7 @@ const state = {
   mobileNavOpen: false,
   canInstallApp: false,
   theme: initialTheme,
+  loginRoleTab: 'admin',
 };
 
 let deferredInstallPrompt = null;
@@ -261,7 +262,7 @@ function enforceRouteAccess() {
 function render() {
   const app = document.getElementById('app');
   if (!state.currentUser) {
-    app.innerHTML = renderLogin(store.db.users, store.serverAvailable);
+    app.innerHTML = renderLogin(state, store.serverAvailable);
     return;
   }
 
@@ -834,6 +835,21 @@ function bindEvents() {
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
     const action = btn.dataset.action;
+
+    if (action === 'select-login-role') {
+      const nextRole = btn.dataset.role;
+      if (['admin', 'costing', 'rnd', 'sales_guest'].includes(nextRole)) {
+        const emailVal = document.getElementById('login-email')?.value || '';
+        state.loginRoleTab = nextRole;
+        render();
+        const emailEl = document.getElementById('login-email');
+        if (emailEl) {
+          emailEl.value = emailVal;
+          emailEl.focus();
+        }
+      }
+      return;
+    }
 
     if (action === 'logout') {
       if (state.currentUser) {

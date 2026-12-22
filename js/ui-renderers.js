@@ -51,46 +51,62 @@ export function statusBadge(status) {
   return `<span class="badge badge-blue">${ICONS.edit} In Progress R&amp;D</span>`;
 }
 
-export function renderLogin(_users, serverAvailable) {
+const LOGIN_ROLE_TABS = [
+  { id: 'admin', label: 'Admin / Owner', desc: 'Akses penuh, Master Tarif, Approval & Audit Log' },
+  { id: 'costing', label: 'Costing', desc: 'Kalkulasi HPP, BOM & Finalisasi Harga' },
+  { id: 'rnd', label: 'Tim R&D', desc: 'Spesifikasi teknis & BOM (tanpa harga HPP)' },
+  { id: 'sales_guest', label: 'Sales / Produksi', desc: 'Kartu Approved read-only (tanpa harga HPP)' },
+];
+
+export function renderLogin(state, serverAvailable) {
+  const activeTabId = state?.loginRoleTab || 'admin';
+  const activeTab = LOGIN_ROLE_TABS.find((t) => t.id === activeTabId) || LOGIN_ROLE_TABS[0];
+
   return `
     <div class="login-shell">
-      <div class="login-hero">
-        <div>
-          <div class="login-brand">
-            <img src="./icons/bbi-logo.jpg" alt="Logo BBI" style="width:44px;height:44px;border-radius:12px;object-fit:cover;" />
-            <span>BBI COST STUDIO R&amp;D</span>
+      <div class="login-center">
+        <div class="login-center-brand">
+          <div class="login-logo-box">
+            <img src="./icons/bbi-logo.jpg" alt="Logo BBI BaleBali International" />
           </div>
-          <h1 style="margin-top: 40px;">Sistem Terpusat R&amp;D, BOM &amp; Kalkulasi HPP Furniture.</h1>
-          <p>Menghilangkan human-error spreadsheet dengan formula terkunci (hpp-formula-guard), tarif maju (forward-only rate snapshot), serta 3 master data material CSV terpisah.</p>
-          <div class="login-feature-list">
-            <div class="login-feature-item"><strong>1. Login Per Orang &amp; RLS Ketat:</strong> Setiap pengguna masuk menggunakan akun masing-masing. Tidak ada akses review tanpa password.</div>
-            <div class="login-feature-item"><strong>2. Isolasi Harga RBAC:</strong> HPP BBI hanya tampil untuk Admin &amp; Costing. Tim R&amp;D dan Sales/Produksi hanya melihat spesifikasi &amp; kebutuhan bahan.</div>
-            <div class="login-feature-item"><strong>3. Alur 4 Langkah &amp; Approval Owner:</strong> Cetak form pengajuan HPP, kartu produk (.jpeg/.pdf), dan form workshop otomatis.</div>
-          </div>
+          <h1>BBI COST STUDIO R&amp;D</h1>
+          <p class="login-center-sub">Sistem Manajemen R&amp;D, BOM &amp; HPP Furniture</p>
         </div>
-        <div style="font-size: 12px; opacity: 0.72;">
-          Status Penyimpanan: ${serverAvailable ? 'Terhubung ke Server Lokal Python &amp; Supabase Auth' : 'Terhubung ke Supabase Auth (RLS Aktif)'}
-        </div>
-      </div>
-      <div class="login-panel">
-        <div class="login-card">
-          <h2>Login BBI Cost Studio</h2>
-          <p class="card-subtitle">Masuk dengan Email &amp; Password akun Anda. Hak akses otomatis mengikuti peran yang ditetapkan Admin.</p>
 
-          <form id="login-form" style="margin-top: 18px;" autocomplete="on">
+        <div class="login-card">
+          <div class="login-role-tabs" role="tablist" aria-label="Pilih Peran Login">
+            ${LOGIN_ROLE_TABS.map((t) => `
+              <button
+                type="button"
+                role="tab"
+                aria-selected="${t.id === activeTab.id}"
+                class="login-role-tab ${t.id === activeTab.id ? 'active' : ''}"
+                data-action="select-login-role"
+                data-role="${t.id}"
+              >${esc(t.label)}</button>
+            `).join('')}
+          </div>
+
+          <div class="login-role-hint">
+            <strong>Login ${esc(activeTab.label)}</strong>
+            <span>${esc(activeTab.desc)}</span>
+          </div>
+
+          <form id="login-form" autocomplete="on">
             <div class="field" style="margin-bottom: 12px;">
               <label for="login-email">Email Akun</label>
-              <input id="login-email" name="email" type="email" class="input" placeholder="nama@perusahaan.com" autocomplete="username" required />
+              <input id="login-email" name="email" type="email" class="input" placeholder="Masukkan email akun ${esc(activeTab.label)}" autocomplete="username" required />
             </div>
             <div class="field" style="margin-bottom: 18px;">
               <label for="login-pin">Password</label>
               <input id="login-pin" name="pin" type="password" class="input" placeholder="Masukkan password akun Anda" autocomplete="current-password" required />
             </div>
-            <button type="submit" class="btn btn-primary" style="width: 100%;">Masuk</button>
+            <button type="submit" class="btn btn-primary" style="width: 100%;">Masuk sebagai ${esc(activeTab.label)}</button>
           </form>
 
-          <div style="margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted);">
-            <strong>Belum punya akun?</strong> Pendaftaran publik dinonaktifkan demi keamanan. Hubungi Admin/Owner untuk dibuatkan akun di Supabase.
+          <div class="login-foot-note">
+            Hak akses selalu diverifikasi oleh <strong>Supabase Auth &amp; RLS</strong> sesuai peran akun Anda.
+            ${serverAvailable ? '<br/><span>Mode Server Lokal &amp; Supabase Auth Aktif.</span>' : ''}
           </div>
         </div>
       </div>
