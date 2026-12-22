@@ -41,6 +41,8 @@ const ICONS = {
   plus: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
   edit: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
   menu: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>`,
+  sun: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
+  moon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
 };
 
 export function statusBadge(status) {
@@ -178,11 +180,20 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
           <div style="display:flex;align-items:center;gap:12px;min-width:0;">
             <button type="button" class="mobile-menu-btn" data-action="toggle-mobile-nav" aria-label="Buka Menu">${ICONS.menu}</button>
             <div class="topbar-title">
-              <h2>${esc(pageMeta.title)}</h2>
+              <h2>${state.route !== 'dashboard' ? `<span class="topbar-crumb">Dashboard /</span> ` : ''}${esc(pageMeta.title)}</h2>
               <p>${esc(pageMeta.subtitle)}</p>
             </div>
           </div>
           <div class="topbar-actions">
+            ${roleMeta.canSeePrices ? `
+              <span class="topbar-rate-pill num" title="Kurs Standar Master Tarif">
+                <strong>$1 USD = ${formatIDR(store.db.masterSettings?.exchangeRateUsd || 16000)}</strong>
+                <span>&bull; Master Tarif</span>
+              </span>
+            ` : ''}
+            <button type="button" class="theme-toggle-btn" data-action="toggle-theme" title="Ganti Tema Gelap / Terang">
+              ${state.theme === 'light' ? `${ICONS.moon} <span>Dark</span>` : `${ICONS.sun} <span>Light</span>`}
+            </button>
             ${state.canInstallApp ? `
               <button type="button" class="btn btn-sm btn-emerald" data-action="install-pwa">${ICONS.download} Install App</button>
             ` : ''}
@@ -1427,16 +1438,26 @@ export function renderProjectDetail(state, store) {
       </div>
     ` : ''}
 
-    <!-- 4-Stage R&D Stepper (Title Only) -->
-    <div class="stage-stepper">
-      ${RND_STAGES.map((st) => {
-        const cls = activeStage > st.stage ? 'done' : activeStage === st.stage ? 'current' : '';
-        return `
-          <button type="button" class="stage-step ${cls}" data-action="${canEdit ? 'set-stage' : 'preview-stage'}" data-id="${esc(project.id)}" data-stage="${st.stage}">
-            <strong>${esc(st.title)}</strong>
-          </button>
-        `;
-      }).join('')}
+    <!-- Connected Visual Workflow Stepper (Title Only) -->
+    <div class="stage-stepper-panel">
+      <div class="stage-stepper">
+        ${RND_STAGES.map((st, idx) => {
+          const isDone = activeStage > st.stage;
+          const isCurr = activeStage === st.stage;
+          const cls = isDone ? 'done' : isCurr ? 'current' : '';
+          const statusText = isDone ? 'Selesai' : isCurr ? 'Aktif / Sedang Dikerjakan' : 'Berikutnya';
+          return `
+            <button type="button" class="stage-step ${cls}" data-action="${canEdit ? 'set-stage' : 'preview-stage'}" data-id="${esc(project.id)}" data-stage="${st.stage}">
+              <span class="stage-node-row">
+                <span class="stage-node">${isDone ? ICONS.check : `<span class="stage-node-num">${idx + 1}</span>`}</span>
+                ${idx < RND_STAGES.length - 1 ? `<span class="stage-connector ${isDone ? 'done' : ''}"></span>` : ''}
+              </span>
+              <strong>${esc(st.title)}</strong>
+              <small>${statusText}</small>
+            </button>
+          `;
+        }).join('')}
+      </div>
     </div>
 
     <!-- Distinct Stage Hero Banner -->

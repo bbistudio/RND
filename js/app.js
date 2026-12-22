@@ -22,6 +22,16 @@ import {
 } from './ui-renderers.js';
 
 const SESSION_KEY = 'bbi_cost_studio_session_v1';
+const THEME_KEY = 'bbi_ui_theme_v1';
+
+const initialTheme = (() => {
+  try {
+    return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+})();
+document.documentElement.dataset.theme = initialTheme;
 
 const store = new DataStore();
 const supaSync = new SupabaseSync();
@@ -48,6 +58,7 @@ const state = {
   showSupaSetup: false,
   mobileNavOpen: false,
   canInstallApp: false,
+  theme: initialTheme,
 };
 
 let deferredInstallPrompt = null;
@@ -850,6 +861,14 @@ function bindEvents() {
 
     if (action === 'close-mobile-nav') {
       state.mobileNavOpen = false;
+      render();
+      return;
+    }
+
+    if (action === 'toggle-theme') {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = state.theme;
+      try { localStorage.setItem(THEME_KEY, state.theme); } catch {}
       render();
       return;
     }
