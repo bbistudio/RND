@@ -29,11 +29,13 @@ export const DEFAULT_SUPABASE_CONFIG = {
   autoSync: true,
 };
 
+// Plaintext passwords are NEVER stored in frontend source code.
+// Authentication is enforced per-user via Supabase Auth (/auth/v1).
 export const DEFAULT_USERS = [
-  { id: 'u_admin', email: 'wahyudidubali@gmail.com', name: 'Wahyu (Admin / Owner)', role: 'admin', pin: 'wahyudalu88' },
-  { id: 'u_rnd', email: 'rnd@bbi.local', name: 'Tim R&D & Designer', role: 'rnd', pin: '1234' },
-  { id: 'u_costing', email: 'costing@bbi.local', name: 'Costing Specialist', role: 'costing', pin: '1234' },
-  { id: 'u_sales', email: 'sales@bbi.local', name: 'Sales & Produksi (Guest)', role: 'sales_guest', pin: '1234' },
+  { id: 'u_admin', email: 'wahyudidubali@gmail.com', name: 'Wahyu (Admin / Owner)', role: 'admin' },
+  { id: 'u_rnd', email: 'rnd@bbi.local', name: 'Tim R&D & Designer', role: 'rnd' },
+  { id: 'u_costing', email: 'costing@bbi.local', name: 'Costing Specialist', role: 'costing' },
+  { id: 'u_sales', email: 'sales@bbi.local', name: 'Sales & Produksi', role: 'sales_guest' },
 ];
 
 export const ROLE_META = {
@@ -51,7 +53,7 @@ export const ROLE_META = {
   rnd: {
     label: 'Tim R&D & Designer',
     badgeClass: 'badge-blue',
-    canSeePrices: false, // STRICT PRD RULE: Zero nominal IDR/USD or margin displayed!
+    canSeePrices: false, // STRICT: Zero HPP / IDR / USD displayed!
     canEditBom: true,
     canEditCosting: false,
     canApprove: false,
@@ -73,7 +75,7 @@ export const ROLE_META = {
   sales_guest: {
     label: 'Sales / Produksi (Read-Only)',
     badgeClass: 'badge-slate',
-    canSeePrices: true, // Views Approved HPP & material qty read-only
+    canSeePrices: false, // STRICT: HPP BBI is NEVER visible to Sales! Only specs & materials.
     canEditBom: false,
     canEditCosting: false,
     canApprove: false,
@@ -84,22 +86,56 @@ export const ROLE_META = {
 };
 
 export function getEffectiveRoleMeta(user) {
-  if (!user) return ROLE_META.sales_guest;
+  if (!user) return { ...ROLE_META.sales_guest, isReviewOnly: true };
   const base = ROLE_META[user.role] || ROLE_META.sales_guest;
-  if (user.role === 'admin') {
-    return { ...base, isReviewOnly: false };
-  }
-  // Non-admin roles are unlocked without password for Read-Only Review
   return {
     ...base,
-    canEditBom: false,
-    canEditCosting: false,
-    canApprove: false,
-    canEditMaster: false,
-    canManageTasks: false,
-    isReviewOnly: true,
+    isReviewOnly: user.role === 'sales_guest',
   };
 }
+
+const SECURITY_TRACKING_TASKS = [
+  {
+    id: 'task_sec_sales_hpp',
+    projectId: '',
+    title: '[Keamanan] Sembunyikan HPP BBI dari peran Sales / Produksi',
+    description: 'Peran sales_guest kini hanya melihat spesifikasi, dimensi, dan kebutuhan bahan pada kartu Approved (canSeePrices = false & RLS project_costing_summary ditutup untuk sales_guest).',
+    priority: 'urgent',
+    deadline: '',
+    status: 'done',
+    createdBy: 'Security Review',
+  },
+  {
+    id: 'task_sec_login_per_user',
+    projectId: '',
+    title: '[Keamanan] Hapus akses review tanpa password & wajibkan login per orang',
+    description: 'Tombol quick-login tanpa password dan seluruh PIN plaintext dihapus dari kode. Setiap pengguna wajib login dengan akun Supabase Auth masing-masing.',
+    priority: 'urgent',
+    deadline: '',
+    status: 'done',
+    createdBy: 'Security Review',
+  },
+  {
+    id: 'task_sec_rls_signup',
+    projectId: '',
+    title: '[Keamanan] Aktifkan RLS ketat di semua tabel & matikan Sign Up di Supabase',
+    description: 'Jalankan supabase/schema.sql terbaru di SQL Editor, lalu matikan "Enable Sign Ups" di Supabase Dashboard > Authentication > Providers > Email. Rotasi password Admin setelah selesai.',
+    priority: 'urgent',
+    deadline: '',
+    status: 'in_progress',
+    createdBy: 'Security Review',
+  },
+  {
+    id: 'task_sec_audit_users',
+    projectId: '',
+    title: '[Screening] Audit Log & Pengaturan Pengguna/Peran',
+    description: 'Audit Log kini append-only (Admin-only read, tanpa update/delete) dengan filter/pencarian. Panel Pengaturan Pengguna & Peran tersedia di menu Master Tarif & DB khusus Admin.',
+    priority: 'high',
+    deadline: '',
+    status: 'done',
+    createdBy: 'Security Review',
+  },
+];
 
 function createSeedDatabase() {
   const settings = createDefaultMasterSettings();
@@ -519,22 +555,21 @@ export class DataStore {
       bom: normalizeProjectBom(p.bom),
     }));
     if (!Array.isArray(this.db.tasks)) this.db.tasks = [];
+    // Ensure security review items are tracked inside Tasks menu
+    const existingTaskIds = new Set(this.db.tasks.map((t) => t.id));
+    for (const secTask of SECURITY_TRACKING_TASKS) {
+      if (!existingTaskIds.has(secTask.id)) {
+        this.db.tasks.unshift({ ...secTask, requestImageUrl: '', redesignImageUrl: '', createdAt: new Date().toISOString() });
+      }
+    }
     if (!Array.isArray(this.db.bugReports)) this.db.bugReports = [];
     if (!Array.isArray(this.db.auditLogs)) this.db.auditLogs = [];
     if (!Array.isArray(this.db.pendingDeletes)) this.db.pendingDeletes = [];
+    // Strip any legacy plaintext PINs from stored users array
     if (!Array.isArray(this.db.users) || !this.db.users.length) {
       this.db.users = DEFAULT_USERS.map((u) => ({ ...u }));
     } else {
-      const adminIdx = this.db.users.findIndex((u) => u.id === 'u_admin');
-      if (adminIdx >= 0) {
-        const savedPin = this.db.users[adminIdx]?.pin;
-        this.db.users[adminIdx] = {
-          ...DEFAULT_USERS[0],
-          pin: savedPin || DEFAULT_USERS[0].pin,
-        };
-      } else {
-        this.db.users.unshift({ ...DEFAULT_USERS[0] });
-      }
+      this.db.users = this.db.users.map(({ pin, ...rest }) => rest);
     }
     if (!this.db.supabaseConfig) {
       this.db.supabaseConfig = { ...DEFAULT_SUPABASE_CONFIG };

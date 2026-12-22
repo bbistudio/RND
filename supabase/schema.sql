@@ -186,12 +186,18 @@ create table if not exists public.audit_logs (
 
 -- =============================================================================
 -- Grants & Auto-Profile Trigger for Supabase Auth
+-- STRICT SECURITY: Zero anon access to any table; public signup should be
+-- disabled in Supabase Dashboard -> Authentication -> Providers -> Email.
 -- =============================================================================
-grant usage on schema public to anon, authenticated;
-grant select, insert, update, delete on all tables in schema public to anon, authenticated;
+revoke all on all tables in schema public from anon;
+revoke all on all sequences in schema public from anon;
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
 
-alter table public.master_settings add column if not exists admin_pin text;
 alter table public.master_settings add column if not exists frame_full_weaving_labor_price numeric(14,2) not null default 25000;
+alter table public.master_settings add column if not exists show_selling_price_to_sales boolean not null default false;
+-- Drop deprecated plaintext admin_pin column if it was added previously
+alter table public.master_settings drop column if exists admin_pin;
 
 create or replace function public.handle_new_auth_user()
 returns trigger
@@ -201,13 +207,13 @@ set search_path = public
 as $$
 declare
   assigned_role text;
-  has_admin boolean;
 begin
-  select exists(select 1 from public.users_profile where role = 'admin') into has_admin;
-  if not has_admin or lower(new.email) = 'wahyudidubali@gmail.com' then
+  -- Least privilege: new accounts default to sales_guest until Admin assigns a role.
+  -- Only the designated Owner email is bootstrapped as admin.
+  if lower(new.email) = 'wahyudidubali@gmail.com' then
     assigned_role := 'admin';
   else
-    assigned_role := coalesce(nullif(new.raw_user_meta_data->>'role', ''), 'rnd');
+    assigned_role := 'sales_guest';
   end if;
 
   insert into public.users_profile (id, email, full_name, role)
@@ -294,7 +300,7 @@ begin
 end $$;
 
 -- =============================================================================
--- Row-Level Security (RLS) Policies (Open for Single-Login App Sync via Anon Key)
+-- Row-Level Security (RLS) Policies — STRICT RBAC (Zero Anon Access)
 -- =============================================================================
 alter table public.users_profile enable row level security;
 alter table public.master_settings enable row level security;
@@ -308,72 +314,198 @@ alter table public.tasks enable row level security;
 alter table public.bug_reports enable row level security;
 alter table public.audit_logs enable row level security;
 
--- Drop old auth-restricted policies if present
-drop policy if exists "Users can view own profile or admin views all" on public.users_profile;
-drop policy if exists "Admin manage users_profile" on public.users_profile;
-drop policy if exists "Admin & Costing read master_settings" on public.master_settings;
-drop policy if exists "Admin manage master_settings" on public.master_settings;
-drop policy if exists "Authenticated read materials_pipes" on public.materials_pipes;
-drop policy if exists "Admin manage materials_pipes" on public.materials_pipes;
-drop policy if exists "Admin/Costing/Sales read materials_accessories" on public.materials_accessories;
-drop policy if exists "Admin manage materials_accessories" on public.materials_accessories;
-drop policy if exists "Admin/Costing/Sales read materials_weaving" on public.materials_weaving;
-drop policy if exists "Admin manage materials_weaving" on public.materials_weaving;
-drop policy if exists "Projects read by role" on public.projects;
-drop policy if exists "R&D, Costing, Admin insert projects" on public.projects;
-drop policy if exists "Update non-approved projects or Admin approve" on public.projects;
-drop policy if exists "Admin delete projects" on public.projects;
-drop policy if exists "Admin, Costing, Sales (approved) read costing summary" on public.project_costing_summary;
-drop policy if exists "Admin & Costing manage costing summary" on public.project_costing_summary;
-drop policy if exists "BOM items read by role" on public.project_bom_items;
-drop policy if exists "R&D, Costing, Admin modify unlocked BOM" on public.project_bom_items;
-drop policy if exists "Authenticated manage tasks and bugs" on public.tasks;
-drop policy if exists "Authenticated read tasks" on public.tasks;
-drop policy if exists "Authenticated report bugs" on public.bug_reports;
-drop policy if exists "Admin read audit_logs; all insert" on public.audit_logs;
-drop policy if exists "Authenticated insert audit_logs" on public.audit_logs;
-drop policy if exists "Admin update audit_logs" on public.audit_logs;
-
--- Single-login App Sync Policies (App enforces RBAC internally)
+-- Drop any old open/anon policies
 drop policy if exists "App sync full access users_profile" on public.users_profile;
-create policy "App sync full access users_profile" on public.users_profile for all to anon, authenticated using (true) with check (true);
-
 drop policy if exists "App sync full access master_settings" on public.master_settings;
-create policy "App sync full access master_settings" on public.master_settings for all to anon, authenticated using (true) with check (true);
-
 drop policy if exists "App sync full access materials_accessories" on public.materials_accessories;
-create policy "App sync full access materials_accessories" on public.materials_accessories for all to anon, authenticated using (true) with check (true);
-
 drop policy if exists "App sync full access materials_pipes" on public.materials_pipes;
-create policy "App sync full access materials_pipes" on public.materials_pipes for all to anon, authenticated using (true) with check (true);
-
 drop policy if exists "App sync full access materials_weaving" on public.materials_weaving;
-create policy "App sync full access materials_weaving" on public.materials_weaving for all to anon, authenticated using (true) with check (true);
-
 drop policy if exists "App sync full access projects" on public.projects;
-create policy "App sync full access projects" on public.projects for all to anon, authenticated using (true) with check (true);
-
 drop policy if exists "App sync full access project_bom_items" on public.project_bom_items;
-create policy "App sync full access project_bom_items" on public.project_bom_items for all to anon, authenticated using (true) with check (true);
-
 drop policy if exists "App sync full access project_costing_summary" on public.project_costing_summary;
-create policy "App sync full access project_costing_summary" on public.project_costing_summary for all to anon, authenticated using (true) with check (true);
-
 drop policy if exists "App sync full access tasks" on public.tasks;
-create policy "App sync full access tasks" on public.tasks for all to anon, authenticated using (true) with check (true);
-
 drop policy if exists "App sync full access bug_reports" on public.bug_reports;
-create policy "App sync full access bug_reports" on public.bug_reports for all to anon, authenticated using (true) with check (true);
-
 drop policy if exists "App sync full access audit_logs" on public.audit_logs;
-create policy "App sync full access audit_logs" on public.audit_logs for all to anon, authenticated using (true) with check (true);
 
--- Safe R&D Views (Zero price columns)
+-- Users Profile (Own profile read, Admin manage all)
+drop policy if exists "Users can view own profile or admin views all" on public.users_profile;
+create policy "Users can view own profile or admin views all"
+  on public.users_profile for select to authenticated
+  using (auth.uid() = id or public.current_user_role() = 'admin');
+
+drop policy if exists "Admin manage users_profile" on public.users_profile;
+create policy "Admin manage users_profile"
+  on public.users_profile for all to authenticated
+  using (public.current_user_role() = 'admin')
+  with check (public.current_user_role() = 'admin');
+
+-- Master Settings (Hidden from R&D and Sales!)
+drop policy if exists "Admin & Costing read master_settings" on public.master_settings;
+create policy "Admin & Costing read master_settings"
+  on public.master_settings for select to authenticated
+  using (public.current_user_role() in ('admin', 'costing'));
+
+drop policy if exists "Admin manage master_settings" on public.master_settings;
+create policy "Admin manage master_settings"
+  on public.master_settings for all to authenticated
+  using (public.current_user_role() = 'admin')
+  with check (public.current_user_role() = 'admin');
+
+-- Materials: Pipes (No price column — all authenticated roles may read specs)
+drop policy if exists "Authenticated read materials_pipes" on public.materials_pipes;
+create policy "Authenticated read materials_pipes"
+  on public.materials_pipes for select to authenticated
+  using (auth.role() = 'authenticated');
+
+drop policy if exists "Admin manage materials_pipes" on public.materials_pipes;
+create policy "Admin manage materials_pipes"
+  on public.materials_pipes for all to authenticated
+  using (public.current_user_role() = 'admin')
+  with check (public.current_user_role() = 'admin');
+
+-- Materials: Accessories & Weaving (Prices hidden from R&D AND Sales!)
+drop policy if exists "Admin/Costing/Sales read materials_accessories" on public.materials_accessories;
+drop policy if exists "Admin/Costing read materials_accessories" on public.materials_accessories;
+create policy "Admin/Costing read materials_accessories"
+  on public.materials_accessories for select to authenticated
+  using (public.current_user_role() in ('admin', 'costing'));
+
+drop policy if exists "Admin manage materials_accessories" on public.materials_accessories;
+create policy "Admin manage materials_accessories"
+  on public.materials_accessories for all to authenticated
+  using (public.current_user_role() = 'admin')
+  with check (public.current_user_role() = 'admin');
+
+drop policy if exists "Admin/Costing/Sales read materials_weaving" on public.materials_weaving;
+drop policy if exists "Admin/Costing read materials_weaving" on public.materials_weaving;
+create policy "Admin/Costing read materials_weaving"
+  on public.materials_weaving for select to authenticated
+  using (public.current_user_role() in ('admin', 'costing'));
+
+drop policy if exists "Admin manage materials_weaving" on public.materials_weaving;
+create policy "Admin manage materials_weaving"
+  on public.materials_weaving for all to authenticated
+  using (public.current_user_role() = 'admin')
+  with check (public.current_user_role() = 'admin');
+
+-- Safe Zero-Price Views for R&D and Sales
 create or replace view public.v_materials_accessories_rnd as
   select id, code, description, unit from public.materials_accessories;
 
 create or replace view public.v_materials_weaving_rnd as
   select id, category, name from public.materials_weaving;
+
+grant select on public.v_materials_accessories_rnd to authenticated;
+grant select on public.v_materials_weaving_rnd to authenticated;
+
+-- Projects
+drop policy if exists "Projects read by role" on public.projects;
+create policy "Projects read by role"
+  on public.projects for select to authenticated
+  using (
+    public.current_user_role() in ('admin', 'rnd', 'costing')
+    or (public.current_user_role() = 'sales_guest' and status = 'approved')
+  );
+
+drop policy if exists "R&D, Costing, Admin insert projects" on public.projects;
+create policy "R&D, Costing, Admin insert projects"
+  on public.projects for insert to authenticated
+  with check (public.current_user_role() in ('admin', 'rnd', 'costing'));
+
+drop policy if exists "Update non-approved projects or Admin approve" on public.projects;
+create policy "Update non-approved projects or Admin approve"
+  on public.projects for update to authenticated
+  using (
+    public.current_user_role() = 'admin'
+    or (public.current_user_role() in ('rnd', 'costing') and status <> 'approved')
+  )
+  with check (
+    public.current_user_role() = 'admin'
+    or (public.current_user_role() in ('rnd', 'costing') and status <> 'approved')
+  );
+
+drop policy if exists "Admin delete projects" on public.projects;
+create policy "Admin delete projects"
+  on public.projects for delete to authenticated
+  using (public.current_user_role() = 'admin');
+
+-- Costing Summary (STRICT: Hidden from R&D AND Sales!)
+drop policy if exists "Admin, Costing, Sales (approved) read costing summary" on public.project_costing_summary;
+drop policy if exists "Admin & Costing read costing summary" on public.project_costing_summary;
+create policy "Admin & Costing read costing summary"
+  on public.project_costing_summary for select to authenticated
+  using (public.current_user_role() in ('admin', 'costing'));
+
+drop policy if exists "Admin & Costing manage costing summary" on public.project_costing_summary;
+create policy "Admin & Costing manage costing summary"
+  on public.project_costing_summary for all to authenticated
+  using (public.current_user_role() in ('admin', 'costing'))
+  with check (public.current_user_role() in ('admin', 'costing'));
+
+-- BOM Items
+drop policy if exists "BOM items read by role" on public.project_bom_items;
+create policy "BOM items read by role"
+  on public.project_bom_items for select to authenticated
+  using (
+    public.current_user_role() in ('admin', 'rnd', 'costing')
+    or (
+      public.current_user_role() = 'sales_guest'
+      and exists (select 1 from public.projects p where p.id = project_id and p.status = 'approved')
+    )
+  );
+
+drop policy if exists "R&D, Costing, Admin modify unlocked BOM" on public.project_bom_items;
+create policy "R&D, Costing, Admin modify unlocked BOM"
+  on public.project_bom_items for all to authenticated
+  using (
+    public.current_user_role() = 'admin'
+    or (
+      public.current_user_role() in ('rnd', 'costing')
+      and exists (select 1 from public.projects p where p.id = project_id and p.status <> 'approved')
+    )
+  );
+
+-- Tasks
+drop policy if exists "Authenticated read tasks" on public.tasks;
+create policy "Authenticated read tasks"
+  on public.tasks for select to authenticated
+  using (auth.role() = 'authenticated');
+
+drop policy if exists "Authenticated manage tasks and bugs" on public.tasks;
+create policy "Authenticated manage tasks and bugs"
+  on public.tasks for all to authenticated
+  using (public.current_user_role() in ('admin', 'rnd', 'costing'))
+  with check (public.current_user_role() in ('admin', 'rnd', 'costing'));
+
+-- Bug Reports
+drop policy if exists "Authenticated report bugs" on public.bug_reports;
+drop policy if exists "Authenticated read bug_reports" on public.bug_reports;
+drop policy if exists "Authenticated insert bug_reports" on public.bug_reports;
+drop policy if exists "Admin manage bug_reports" on public.bug_reports;
+create policy "Authenticated read bug_reports"
+  on public.bug_reports for select to authenticated
+  using (auth.role() = 'authenticated');
+create policy "Authenticated insert bug_reports"
+  on public.bug_reports for insert to authenticated
+  with check (auth.role() = 'authenticated');
+create policy "Admin manage bug_reports"
+  on public.bug_reports for update to authenticated
+  using (public.current_user_role() = 'admin')
+  with check (public.current_user_role() = 'admin');
+
+-- Audit Logs (APPEND-ONLY: Admin read, Authenticated insert, NO update/delete!)
+drop policy if exists "Admin read audit_logs; all insert" on public.audit_logs;
+drop policy if exists "Admin read audit_logs" on public.audit_logs;
+create policy "Admin read audit_logs"
+  on public.audit_logs for select to authenticated
+  using (public.current_user_role() = 'admin');
+
+drop policy if exists "Authenticated insert audit_logs" on public.audit_logs;
+create policy "Authenticated insert audit_logs"
+  on public.audit_logs for insert to authenticated
+  with check (auth.role() = 'authenticated');
+
+drop policy if exists "Admin update audit_logs" on public.audit_logs;
 
 -- =============================================================================
 -- Enable Supabase Realtime Replication (postgres_changes)

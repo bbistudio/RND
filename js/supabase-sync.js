@@ -1,12 +1,15 @@
 /**
- * BBI Cost Studio R&D — Supabase Direct REST & Realtime Sync Engine
- * Single-login architecture: uses Supabase PostgREST (/rest/v1) and
- * Realtime WebSocket (/realtime/v1/websocket) directly with the project Anon Key
- * (no separate Supabase Auth login or JWT expiry).
+ * BBI Cost Studio R&D — Supabase Authenticated REST & Realtime Sync Engine
+ * STRICT SECURITY:
+ *  - Per-user login via Supabase Auth (/auth/v1/token?grant_type=password).
+ *  - NO public sign-up function in client code (disable Sign Ups in Supabase Dashboard).
+ *  - NO hardcoded passwords or anon fallback writes.
+ *  - Role-aware sync: R&D and Sales only pull zero-price views (never HPP or price tables).
  */
 
 import { calculateProjectCosting } from './hpp-engine.js';
 
+const SUPA_SESSION_KEY = 'bbi_supabase_session_v2';
 const CLIENT_ID_KEY = 'bbi_sync_client_id_v1';
 
 function getOrCreateClientId() {
@@ -61,8 +64,10 @@ export function normalizeProjectBom(rawBom = {}) {
 
 export class SupabaseSync {
   constructor() {
+    this.session = this.loadSession();
     this.clientId = getOrCreateClientId();
     this._queue = Promise.resolve();
+    this._refreshPromise = null;
     this._ws = null;
     this._wsHeartbeat = null;
     this._wsReconnectTimer = null;
@@ -72,29 +77,51 @@ export class SupabaseSync {
     this._realtimeCallbacks = null;
     this._realtimeShouldRun = false;
     this.realtimeConnected = false;
-    this._authToken = null;
-    this._authEmail = null;
-    this._authPin = null;
-    this._authPromise = null;
-    // Clear any legacy Supabase Auth session key
+    this.onSessionChange = null;
+    this.onSessionExpired = null;
+    // Remove legacy v1 session key if present
     try { localStorage.removeItem('bbi_supabase_session_v1'); } catch {}
   }
 
-  setFallbackCredentials(email, pin) {
-    this._authEmail = email || null;
-    this._authPin = pin || null;
+  loadSession() {
+    try {
+      const raw = localStorage.getItem(SUPA_SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  saveSession(session) {
+    this.session = session;
+    try {
+      if (session) {
+        localStorage.setItem(SUPA_SESSION_KEY, JSON.stringify(session));
+      } else {
+        localStorage.removeItem(SUPA_SESSION_KEY);
+      }
+    } catch {}
+    this.onSessionChange?.(session);
   }
 
   normalizeUrl(url) {
     return String(url || '').trim().replace(/\/+$/, '');
   }
 
-  isReady(cfg) {
+  isConfigured(cfg) {
     return Boolean(cfg?.enabled && this.normalizeUrl(cfg?.url) && String(cfg?.anonKey || '').trim());
   }
 
+  isReady(cfg) {
+    return Boolean(this.isConfigured(cfg) && this.session?.access_token);
+  }
+
+  getUserRole() {
+    return this.session?.user?.role || 'sales_guest';
+  }
+
   headers(cfg, extra = {}) {
-    const token = this._authToken || cfg.anonKey;
+    const token = this.session?.access_token || cfg.anonKey;
     return {
       apikey: cfg.anonKey,
       Authorization: `Bearer ${token}`,
@@ -103,46 +130,80 @@ export class SupabaseSync {
     };
   }
 
-  async _obtainFallbackToken(cfg) {
-    if (this._authPromise) return this._authPromise;
-    this._authPromise = (async () => {
-      const base = this.normalizeUrl(cfg?.url);
-      if (!base || !cfg?.anonKey) return null;
-      const email = this._authEmail || 'wahyudidubali@gmail.com';
-      const pins = [this._authPin, 'wahyudalu88'].filter((v, i, a) => v && a.indexOf(v) === i);
-      for (const pin of pins) {
-        try {
-          const res = await fetch(`${base}/auth/v1/token?grant_type=password`, {
-            method: 'POST',
-            headers: {
-              apikey: cfg.anonKey,
-              Authorization: `Bearer ${cfg.anonKey}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ email, password: pin }),
-          });
-          if (res.ok) {
-            const data = await res.json();
-            if (data?.access_token) {
-              this._authToken = data.access_token;
-              return data.access_token;
-            }
-          }
-        } catch {
-          // try next
-        }
+  _getTokenExpiryMs(session) {
+    if (!session?.access_token) return 0;
+    try {
+      const payloadPart = session.access_token.split('.')[1];
+      if (payloadPart) {
+        const b64 = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
+        const parsed = JSON.parse(atob(b64));
+        if (parsed?.exp) return Number(parsed.exp) * 1000;
       }
-      return null;
-    })().finally(() => {
-      this._authPromise = null;
-    });
-    return this._authPromise;
+    } catch {}
+    return Number(session.expires_at) || 0;
   }
 
-  /**
-   * Serializes sync operations (push, pull, delete) so concurrent edits/deletes
-   * never interleave or wipe out project BOM items.
-   */
+  _runSingleFlightRefresh(fn) {
+    if (this._refreshPromise) return this._refreshPromise;
+    this._refreshPromise = Promise.resolve()
+      .then(fn)
+      .finally(() => {
+        this._refreshPromise = null;
+      });
+    return this._refreshPromise;
+  }
+
+  async ensureValidSession(cfg, forceRefresh = false) {
+    if (!this.session?.access_token) return null;
+    const expiresAt = this._getTokenExpiryMs(this.session);
+    const needsRefresh = forceRefresh || (expiresAt > 0 && Date.now() >= expiresAt - 60000);
+    if (!needsRefresh) return this.session;
+    if (!this.session.refresh_token) {
+      this.saveSession(null);
+      this.onSessionExpired?.();
+      return null;
+    }
+
+    return this._runSingleFlightRefresh(async () => {
+      if (!forceRefresh && this.session?.access_token) {
+        const latestExp = this._getTokenExpiryMs(this.session);
+        if (latestExp > 0 && Date.now() < latestExp - 60000) {
+          return this.session;
+        }
+      }
+      const base = this.normalizeUrl(cfg?.url);
+      if (!base || !cfg?.anonKey) return null;
+      try {
+        const res = await fetch(`${base}/auth/v1/token?grant_type=refresh_token`, {
+          method: 'POST',
+          headers: {
+            apikey: cfg.anonKey,
+            Authorization: `Bearer ${cfg.anonKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ refresh_token: this.session.refresh_token }),
+        });
+        if (!res.ok) {
+          this.saveSession(null);
+          this.onSessionExpired?.();
+          return null;
+        }
+        const data = await res.json();
+        const updated = {
+          ...this.session,
+          access_token: data.access_token,
+          refresh_token: data.refresh_token || this.session.refresh_token,
+          expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+        };
+        this.saveSession(updated);
+        this._sendRealtimeAccessToken(updated.access_token);
+        return updated;
+      } catch {
+        return this.session;
+      }
+    });
+  }
+
   runExclusive(fn) {
     const next = this._queue.then(() => fn(), () => fn());
     this._queue = next.catch(() => {});
@@ -153,6 +214,9 @@ export class SupabaseSync {
     const base = this.normalizeUrl(cfg?.url);
     if (!base || !cfg?.anonKey) {
       throw new Error('URL Project dan Anon Key Supabase belum diisi.');
+    }
+    if (!options.skipSessionCheck && this.session?.access_token) {
+      await this.ensureValidSession(cfg, false);
     }
     const res = await fetch(`${base}${path}`, {
       ...options,
@@ -166,11 +230,10 @@ export class SupabaseSync {
       json = text;
     }
     const errMsg = String(json?.message || json?.error_description || json?.msg || json?.error || '');
-    const isAuthOrRlsErr = res.status === 401 || res.status === 403 || /row-level security|jwt\s*expired|invalid\s*jwt|permission denied/i.test(errMsg);
-    if (isAuthOrRlsErr && !_retried) {
-      this._authToken = null;
-      const tok = await this._obtainFallbackToken(cfg);
-      if (tok) {
+    const isJwtIssue = res.status === 401 || /jwt\s*expired|invalid\s*jwt/i.test(errMsg);
+    if (isJwtIssue && !_retried && !options.skipSessionCheck && this.session?.refresh_token) {
+      const refreshed = await this.ensureValidSession(cfg, true);
+      if (refreshed?.access_token) {
         return this.request(cfg, path, options, true);
       }
     }
@@ -181,9 +244,99 @@ export class SupabaseSync {
     return json;
   }
 
-  async testConnection(cfg) {
-    await this.request(cfg, '/rest/v1/master_settings?select=id&limit=1', { method: 'GET' });
+  /**
+   * Per-user authentication via Supabase Auth (NO public sign-up).
+   */
+  async signIn(cfg, email, password) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const data = await this.request(cfg, '/auth/v1/token?grant_type=password', {
+      method: 'POST',
+      skipSessionCheck: true,
+      body: JSON.stringify({ email: cleanEmail, password }),
+    });
+    let profile = null;
+    try {
+      const rows = await this.request(
+        cfg,
+        `/rest/v1/users_profile?id=eq.${encodeURIComponent(data.user.id)}&select=*`,
+        {
+          skipSessionCheck: true,
+          headers: { Authorization: `Bearer ${data.access_token}` },
+        }
+      );
+      profile = Array.isArray(rows) ? rows[0] : null;
+    } catch {}
+
+    // Least privilege: never default unknown accounts to admin!
+    const validRoles = ['admin', 'rnd', 'costing', 'sales_guest'];
+    const resolvedRole = validRoles.includes(profile?.role) ? profile.role : 'sales_guest';
+
+    const session = {
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+      expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+      user: {
+        id: data.user.id,
+        email: data.user.email,
+        name: profile?.full_name || data.user.email.split('@')[0],
+        role: resolvedRole,
+      },
+    };
+    this.saveSession(session);
+    return session;
+  }
+
+  async signOut(cfg) {
+    const token = this.session?.access_token;
+    this.disconnectRealtime();
+    this.saveSession(null);
+    if (token && this.isConfigured(cfg)) {
+      try {
+        await fetch(`${this.normalizeUrl(cfg.url)}/auth/v1/logout`, {
+          method: 'POST',
+          headers: {
+            apikey: cfg.anonKey,
+            Authorization: `Bearer ${token}`,
+          },
+        });
+      } catch {}
+    }
+  }
+
+  async changeOwnPassword(cfg, newPassword) {
+    if (!this.session?.access_token) {
+      throw new Error('Sesi login tidak aktif. Silakan login ulang.');
+    }
+    if (!newPassword || newPassword.length < 6) {
+      throw new Error('Password baru minimal 6 karakter.');
+    }
+    await this.request(cfg, '/auth/v1/user', {
+      method: 'PUT',
+      body: JSON.stringify({ password: newPassword }),
+    });
     return { ok: true };
+  }
+
+  async listProfiles(cfg) {
+    if (!this.isReady(cfg)) return [];
+    const rows = await this.request(cfg, '/rest/v1/users_profile?select=id,email,full_name,role,created_at&order=created_at.asc');
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async updateUserRole(cfg, userId, newRole) {
+    const allowed = ['admin', 'rnd', 'costing', 'sales_guest'];
+    if (!allowed.includes(newRole)) throw new Error('Peran tidak valid.');
+    await this.request(cfg, `/rest/v1/users_profile?id=eq.${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({ role: newRole }),
+    });
+    return { ok: true };
+  }
+
+  async testConnection(cfg) {
+    await this.request(cfg, '/rest/v1/materials_pipes?select=id&limit=1', { method: 'GET' });
+    return { ok: true, userEmail: this.session?.user?.email || null, role: this.getUserRole() };
   }
 
   async upsertRows(cfg, table, rows, onConflict = 'id', preferResolution = 'merge-duplicates') {
@@ -261,7 +414,7 @@ export class SupabaseSync {
 
   async deleteProject(cfg, projectId) {
     return this.runExclusive(async () => {
-      if (!this.isReady(cfg)) return false;
+      if (!this.isReady(cfg) || this.getUserRole() !== 'admin') return false;
       await this.request(cfg, `/rest/v1/projects?id=eq.${encodeURIComponent(projectId)}`, {
         method: 'DELETE',
       });
@@ -290,16 +443,14 @@ export class SupabaseSync {
       redesignImageUrl: p.redesign_image_url || '',
       notes: p.notes || '',
       rateSnapshot: p.rate_snapshot_json || cloneJson(masterSettings, {}),
-      createdBy: p.created_by_name || 'Admin',
+      createdBy: p.created_by_name || 'User',
       approvedBy: p.approved_by_name || null,
       approvedAt: p.approved_at || null,
       createdAt: p.created_at,
       updatedAt: p.updated_at,
       bom,
       costing: p.costing_json && Object.keys(p.costing_json).length ? p.costing_json : {
-        targetMarginPct: masterSettings.defaultMarginPct,
         exchangeRateUsd: masterSettings.exchangeRateUsd,
-        fobAddonUsd: masterSettings.defaultFobAddonUsd,
       },
     };
   }
@@ -338,28 +489,28 @@ export class SupabaseSync {
         pure_hpp: calc.pureHpp,
         overhead_cost: calc.overheadCost,
         total_hpp: calc.totalHpp,
-        target_margin_pct: calc.targetMarginPct,
-        exwork_idr: calc.exworkIdr,
-        exwork_usd: calc.exworkUsd,
-        fob_addon_usd: calc.fobAddonUsd,
-        fob_usd: calc.fobUsd,
+        target_margin_pct: 0,
+        exwork_idr: calc.totalHpp,
+        exwork_usd: calc.totalHppUsd,
+        fob_addon_usd: 0,
+        fob_usd: calc.totalHppUsd,
         updated_at: new Date().toISOString(),
       },
       calc,
     };
   }
 
-  /**
-   * Fast single-project sync so editing BOM / changing stage is instant and lightweight.
-   */
   async pushProject(store, project) {
     return this.runExclusive(async () => {
       const cfg = store.db.supabaseConfig;
-      if (!this.isReady(cfg) || !project) return false;
+      const role = this.getUserRole();
+      if (!this.isReady(cfg) || !project || role === 'sales_guest') return false;
       const ms = store.db.masterSettings;
       const built = this._buildLocalProjectRow(project, ms);
       await this.upsertRows(cfg, 'projects', [built.projectRow], 'id');
-      await this.upsertRows(cfg, 'project_costing_summary', [built.costingRow], 'project_id');
+      if (role === 'admin' || role === 'costing') {
+        await this.upsertRows(cfg, 'project_costing_summary', [built.costingRow], 'project_id');
+      }
       await this.request(cfg, `/rest/v1/project_bom_items?project_id=eq.${encodeURIComponent(project.id)}`, {
         method: 'DELETE',
       });
@@ -379,111 +530,118 @@ export class SupabaseSync {
 
   async _pushAllInternal(store) {
     const cfg = store.db.supabaseConfig;
+    const role = this.getUserRole();
     if (!this.isReady(cfg)) {
-      throw new Error('Konfigurasi URL & Anon Key Supabase belum lengkap.');
+      throw new Error('Silakan login terlebih dahulu untuk menyinkronkan data.');
     }
+    if (role === 'sales_guest') {
+      return { projects: store.db.projects.length, accessories: 0, pipes: 0, weaving: 0, tasks: 0 };
+    }
+
     const ms = store.db.masterSettings;
-    const adminUser = (store.db.users || []).find((u) => u.id === 'u_admin' || u.role === 'admin');
 
-    // Flush any queued offline project deletions first
-    const pendingDeletes = Array.isArray(store.db.pendingDeletes) ? [...store.db.pendingDeletes] : [];
-    for (const delId of pendingDeletes) {
+    // Only Admin flushes deletions, master_settings & master CSV material tables
+    if (role === 'admin') {
+      const pendingDeletes = Array.isArray(store.db.pendingDeletes) ? [...store.db.pendingDeletes] : [];
+      for (const delId of pendingDeletes) {
+        try {
+          await this.request(cfg, `/rest/v1/projects?id=eq.${encodeURIComponent(delId)}`, {
+            method: 'DELETE',
+          });
+        } catch {}
+      }
+      store.db.pendingDeletes = [];
+
+      const masterRow = {
+        id: 'default',
+        frame_full_weaving_price: ms.frameFullWeavingPrice,
+        frame_exposed_price: ms.frameExposedPrice,
+        frame_labor_price: ms.frameLaborPrice,
+        frame_full_weaving_labor_price: ms.frameFullWeavingLaborPrice ?? 25000,
+        tyrus_price: ms.tyrusPrice,
+        coating_std_price: ms.coatingStdPrice,
+        coating_wood_grain_price: ms.coatingWoodGrainPrice,
+        packing_tiers_json: ms.packingTiers,
+        overhead_tiers_json: ms.overheadTiers,
+        exchange_rate_usd: ms.exchangeRateUsd,
+        default_margin_pct: 0,
+        default_fob_addon_usd: 0,
+        show_selling_price_to_sales: Boolean(ms.showSellingPriceToSales),
+        updated_at: new Date().toISOString(),
+      };
       try {
-        await this.request(cfg, `/rest/v1/projects?id=eq.${encodeURIComponent(delId)}`, {
-          method: 'DELETE',
-        });
-      } catch {
-        // ignore if already deleted
-      }
-    }
-    store.db.pendingDeletes = [];
-
-    // 1. Master Settings (including synced Admin password & full weave labor rate)
-    const masterRow = {
-      id: 'default',
-      frame_full_weaving_price: ms.frameFullWeavingPrice,
-      frame_exposed_price: ms.frameExposedPrice,
-      frame_labor_price: ms.frameLaborPrice,
-      frame_full_weaving_labor_price: ms.frameFullWeavingLaborPrice ?? 25000,
-      tyrus_price: ms.tyrusPrice,
-      coating_std_price: ms.coatingStdPrice,
-      coating_wood_grain_price: ms.coatingWoodGrainPrice,
-      packing_tiers_json: ms.packingTiers,
-      overhead_tiers_json: ms.overheadTiers,
-      exchange_rate_usd: ms.exchangeRateUsd,
-      default_margin_pct: 0,
-      default_fob_addon_usd: 0,
-      updated_at: new Date().toISOString(),
-    };
-    if (adminUser?.pin) {
-      masterRow.admin_pin = adminUser.pin;
-    }
-    try {
-      await this.upsertRows(cfg, 'master_settings', [masterRow], 'id');
-    } catch (err) {
-      const msg = String(err.message || '');
-      if (msg.includes('admin_pin') || msg.includes('frame_full_weaving_labor_price')) {
-        delete masterRow.admin_pin;
-        delete masterRow.frame_full_weaving_labor_price;
         await this.upsertRows(cfg, 'master_settings', [masterRow], 'id');
-      } else {
-        throw err;
+      } catch (err) {
+        const msg = String(err.message || '');
+        if (msg.includes('frame_full_weaving_labor_price') || msg.includes('show_selling_price_to_sales')) {
+          delete masterRow.frame_full_weaving_labor_price;
+          delete masterRow.show_selling_price_to_sales;
+          await this.upsertRows(cfg, 'master_settings', [masterRow], 'id');
+        } else {
+          throw err;
+        }
       }
+
+      await this.upsertRows(cfg, 'materials_accessories', store.materials.accessories.map((a) => ({
+        id: a.id,
+        code: a.code,
+        description: a.description,
+        unit: a.unit || 'Pcs',
+        price_per_pcs: Number(a.price) || 0,
+        updated_at: new Date().toISOString(),
+      })), 'code');
+
+      await this.upsertRows(cfg, 'materials_pipes', store.materials.pipes.map((p) => ({
+        id: p.id,
+        metal_group: p.metalGroup || 'Aluminium',
+        section: p.section || 'Aluminium AS',
+        code: p.code || '',
+        description: p.description || '',
+        kg_per_batang: p.kgPerBatang ?? null,
+        unit: p.unit || 'Kg/Btg',
+        updated_at: new Date().toISOString(),
+      })), 'code,description');
+
+      await this.upsertRows(cfg, 'materials_weaving', store.materials.weaving.map((w) => ({
+        id: w.id,
+        category: w.category || 'SYNTHETIC RATTAN',
+        name: w.name,
+        price_per_kg: Number(w.price) || 0,
+        updated_at: new Date().toISOString(),
+      })), 'name');
     }
 
-    // 2. 3 Separated Material Tables
-    await this.upsertRows(cfg, 'materials_accessories', store.materials.accessories.map((a) => ({
-      id: a.id,
-      code: a.code,
-      description: a.description,
-      unit: a.unit || 'Pcs',
-      price_per_pcs: Number(a.price) || 0,
-      updated_at: new Date().toISOString(),
-    })), 'code');
+    // Projects (Admin pushes all; R&D/Costing push unlocked projects only)
+    const projectsToPush = role === 'admin'
+      ? store.db.projects
+      : store.db.projects.filter((p) => p.status !== 'approved');
 
-    await this.upsertRows(cfg, 'materials_pipes', store.materials.pipes.map((p) => ({
-      id: p.id,
-      metal_group: p.metalGroup || 'Aluminium',
-      section: p.section || 'Aluminium AS',
-      code: p.code || '',
-      description: p.description || '',
-      kg_per_batang: p.kgPerBatang ?? null,
-      unit: p.unit || 'Kg/Btg',
-      updated_at: new Date().toISOString(),
-    })), 'code,description');
-
-    await this.upsertRows(cfg, 'materials_weaving', store.materials.weaving.map((w) => ({
-      id: w.id,
-      category: w.category || 'SYNTHETIC RATTAN',
-      name: w.name,
-      price_per_kg: Number(w.price) || 0,
-      updated_at: new Date().toISOString(),
-    })), 'name');
-
-    // 3. Projects + BOM Items + Costing Summary
     const projectRows = [];
     const costingRows = [];
     const calcsByProject = [];
 
-    for (const p of store.db.projects) {
+    for (const p of projectsToPush) {
       const built = this._buildLocalProjectRow(p, ms);
       projectRows.push(built.projectRow);
       costingRows.push(built.costingRow);
       calcsByProject.push({ project: p, calc: built.calc });
     }
 
-    await this.upsertRows(cfg, 'projects', projectRows, 'id');
-    await this.upsertRows(cfg, 'project_costing_summary', costingRows, 'project_id');
-
-    for (const { project: p, calc } of calcsByProject) {
-      await this.request(cfg, `/rest/v1/project_bom_items?project_id=eq.${encodeURIComponent(p.id)}`, {
-        method: 'DELETE',
-      });
-      const bomRows = this.buildBomItemRows(p, calc);
-      await this.upsertRows(cfg, 'project_bom_items', bomRows, 'id');
+    if (projectRows.length) {
+      await this.upsertRows(cfg, 'projects', projectRows, 'id');
+      if (role === 'admin' || role === 'costing') {
+        await this.upsertRows(cfg, 'project_costing_summary', costingRows, 'project_id');
+      }
+      for (const { project: p, calc } of calcsByProject) {
+        await this.request(cfg, `/rest/v1/project_bom_items?project_id=eq.${encodeURIComponent(p.id)}`, {
+          method: 'DELETE',
+        });
+        const bomRows = this.buildBomItemRows(p, calc);
+        await this.upsertRows(cfg, 'project_bom_items', bomRows, 'id');
+      }
     }
 
-    // 4. Tasks, Bug Reports & Audit Logs
+    // Tasks, Bug Reports & Audit Logs
     await this.upsertRows(cfg, 'tasks', store.db.tasks.map((t) => ({
       id: t.id,
       project_id: t.projectId || null,
@@ -507,7 +665,7 @@ export class SupabaseSync {
       status: b.status || 'open',
       reported_by_name: b.reportedBy || null,
       created_at: b.createdAt || new Date().toISOString(),
-    })), 'id');
+    })), 'id', 'ignore-duplicates');
 
     await this.upsertRows(cfg, 'audit_logs', store.db.auditLogs.slice(0, 200).map((l) => ({
       id: l.id,
@@ -541,18 +699,29 @@ export class SupabaseSync {
 
   async _pullAllInternal(store, options = { mergeLocalNewer: true }) {
     const cfg = store.db.supabaseConfig;
+    const role = this.getUserRole();
     if (!this.isReady(cfg)) {
-      throw new Error('Konfigurasi URL & Anon Key Supabase belum lengkap.');
+      throw new Error('Silakan login terlebih dahulu.');
     }
+
+    const canReadPrices = role === 'admin' || role === 'costing';
+    const canReadAudit = role === 'admin';
+
     const prevSignature = JSON.stringify({
       projects: store.db.projects,
       tasks: store.db.tasks,
       bugs: store.db.bugReports,
       ms: store.db.masterSettings,
-      users: store.db.users,
     });
 
-    let [
+    const accPath = canReadPrices
+      ? '/rest/v1/materials_accessories?select=*&order=code.asc'
+      : '/rest/v1/v_materials_accessories_rnd?select=*&order=code.asc';
+    const weavPath = canReadPrices
+      ? '/rest/v1/materials_weaving?select=*'
+      : '/rest/v1/v_materials_weaving_rnd?select=*';
+
+    const [
       msRows,
       accRows,
       pipeRows,
@@ -562,55 +731,17 @@ export class SupabaseSync {
       bugRows,
       auditRows,
     ] = await Promise.all([
-      this.request(cfg, '/rest/v1/master_settings?select=*&limit=1'),
-      this.request(cfg, '/rest/v1/materials_accessories?select=*&order=code.asc'),
-      this.request(cfg, '/rest/v1/materials_pipes?select=*'),
-      this.request(cfg, '/rest/v1/materials_weaving?select=*'),
+      canReadPrices ? this.request(cfg, '/rest/v1/master_settings?select=*&limit=1').catch(() => []) : Promise.resolve([]),
+      this.request(cfg, accPath).catch(() => []),
+      this.request(cfg, '/rest/v1/materials_pipes?select=*').catch(() => []),
+      this.request(cfg, weavPath).catch(() => []),
       this.request(cfg, '/rest/v1/projects?select=*&order=updated_at.desc'),
-      this.request(cfg, '/rest/v1/tasks?select=*&order=created_at.desc'),
-      this.request(cfg, '/rest/v1/bug_reports?select=*&order=created_at.desc'),
-      this.request(cfg, '/rest/v1/audit_logs?select=*&order=created_at.desc&limit=200'),
+      this.request(cfg, '/rest/v1/tasks?select=*&order=created_at.desc').catch(() => []),
+      this.request(cfg, '/rest/v1/bug_reports?select=*&order=created_at.desc').catch(() => []),
+      canReadAudit ? this.request(cfg, '/rest/v1/audit_logs?select=*&order=created_at.desc&limit=300').catch(() => []) : Promise.resolve([]),
     ]);
 
-    // If old RLS in Supabase hid rows from anon (msRows & projRows both empty), silently use fallback token and retry
-    if ((!Array.isArray(msRows) || msRows.length === 0) && (!Array.isArray(projRows) || projRows.length === 0) && !this._authToken) {
-      const tok = await this._obtainFallbackToken(cfg);
-      if (tok) {
-        [
-          msRows,
-          accRows,
-          pipeRows,
-          weavRows,
-          projRows,
-          taskRows,
-          bugRows,
-          auditRows,
-        ] = await Promise.all([
-          this.request(cfg, '/rest/v1/master_settings?select=*&limit=1'),
-          this.request(cfg, '/rest/v1/materials_accessories?select=*&order=code.asc'),
-          this.request(cfg, '/rest/v1/materials_pipes?select=*'),
-          this.request(cfg, '/rest/v1/materials_weaving?select=*'),
-          this.request(cfg, '/rest/v1/projects?select=*&order=updated_at.desc'),
-          this.request(cfg, '/rest/v1/tasks?select=*&order=created_at.desc'),
-          this.request(cfg, '/rest/v1/bug_reports?select=*&order=created_at.desc'),
-          this.request(cfg, '/rest/v1/audit_logs?select=*&order=created_at.desc&limit=200'),
-        ]);
-      }
-    }
-
-    // Safety guard: if master_settings is still empty, RLS is blocking reads — never wipe local projects!
-    if ((!Array.isArray(msRows) || msRows.length === 0) && (!Array.isArray(projRows) || projRows.length === 0) && store.db.projects.length > 0) {
-      return {
-        changed: false,
-        projects: store.db.projects.length,
-        accessories: store.materials.accessories.length,
-        pipes: store.materials.pipes.length,
-        weaving: store.materials.weaving.length,
-        tasks: store.db.tasks.length,
-      };
-    }
-
-    if (Array.isArray(msRows) && msRows[0]) {
+    if (canReadPrices && Array.isArray(msRows) && msRows[0]) {
       const m = msRows[0];
       store.db.masterSettings = {
         ...store.db.masterSettings,
@@ -619,20 +750,15 @@ export class SupabaseSync {
         frameLaborPrice: Number(m.frame_labor_price),
         frameFullWeavingLaborPrice: m.frame_full_weaving_labor_price !== undefined && m.frame_full_weaving_labor_price !== null
           ? Number(m.frame_full_weaving_labor_price)
-          : (store.db.masterSettings.frameFullWeavingLaborPrice ?? Number(m.frame_labor_price)),
+          : (store.db.masterSettings.frameFullWeavingLaborPrice ?? 25000),
         tyrusPrice: Number(m.tyrus_price),
         coatingStdPrice: Number(m.coating_std_price),
         coatingWoodGrainPrice: Number(m.coating_wood_grain_price),
         packingTiers: m.packing_tiers_json || store.db.masterSettings.packingTiers,
         overheadTiers: m.overhead_tiers_json || store.db.masterSettings.overheadTiers,
         exchangeRateUsd: Number(m.exchange_rate_usd),
+        showSellingPriceToSales: Boolean(m.show_selling_price_to_sales),
       };
-      if (m.admin_pin) {
-        const adminIdx = (store.db.users || []).findIndex((u) => u.id === 'u_admin' || u.role === 'admin');
-        if (adminIdx >= 0) {
-          store.db.users[adminIdx].pin = String(m.admin_pin);
-        }
-      }
     }
 
     if (Array.isArray(accRows) && accRows.length) {
@@ -641,8 +767,8 @@ export class SupabaseSync {
         code: a.code,
         description: a.description,
         unit: a.unit || 'Pcs',
-        price: Number(a.price_per_pcs) || 0,
-        missingPrice: Number(a.price_per_pcs) <= 0,
+        price: canReadPrices ? (Number(a.price_per_pcs) || 0) : 0,
+        missingPrice: canReadPrices ? (Number(a.price_per_pcs) <= 0) : false,
       }));
       if (JSON.stringify(mapped) !== JSON.stringify(store.materials.accessories)) {
         await store.saveMaterialDataset('accessories', mapped, { skipSync: true });
@@ -669,8 +795,8 @@ export class SupabaseSync {
         id: w.id,
         category: w.category,
         name: w.name,
-        price: Number(w.price_per_kg) || 0,
-        missingPrice: Number(w.price_per_kg) <= 0,
+        price: canReadPrices ? (Number(w.price_per_kg) || 0) : 0,
+        missingPrice: canReadPrices ? (Number(w.price_per_kg) <= 0) : false,
       }));
       if (JSON.stringify(mapped) !== JSON.stringify(store.materials.weaving)) {
         await store.saveMaterialDataset('weaving', mapped, { skipSync: true });
@@ -684,7 +810,7 @@ export class SupabaseSync {
         .filter((p) => !pendingDeletes.has(p.id))
         .map((p) => this._mapRemoteProject(p, store.db.masterSettings));
 
-      if (options.mergeLocalNewer !== false) {
+      if (options.mergeLocalNewer !== false && role !== 'sales_guest') {
         const remoteMap = new Map(remoteProjects.map((rp) => [rp.id, rp]));
         for (const lp of store.db.projects) {
           const rp = remoteMap.get(lp.id);
@@ -718,7 +844,7 @@ export class SupabaseSync {
         status: t.status || 'open',
         requestImageUrl: t.request_image_url || '',
         redesignImageUrl: t.redesign_image_url || '',
-        createdBy: t.created_by_name || 'Admin',
+        createdBy: t.created_by_name || 'User',
         createdAt: t.created_at,
       }));
     }
@@ -731,12 +857,12 @@ export class SupabaseSync {
         severity: b.severity || 'medium',
         description: b.description,
         status: b.status || 'open',
-        reportedBy: b.reported_by_name || 'Admin',
+        reportedBy: b.reported_by_name || 'User',
         createdAt: b.created_at,
       }));
     }
 
-    if (Array.isArray(auditRows)) {
+    if (canReadAudit && Array.isArray(auditRows)) {
       store.db.auditLogs = auditRows.map((l) => ({
         id: l.id,
         actorName: l.actor_name || 'System',
@@ -754,7 +880,6 @@ export class SupabaseSync {
       tasks: store.db.tasks,
       bugs: store.db.bugReports,
       ms: store.db.masterSettings,
-      users: store.db.users,
     });
     const changed = prevSignature !== nextSignature;
 
@@ -772,24 +897,24 @@ export class SupabaseSync {
     };
   }
 
-  /**
-   * Smart initial sync on app open / login: merges newer local vs remote and pushes if local had unsynced items.
-   */
   async smartInitialSync(store) {
-    const res = await this.pullAll(store, { mergeLocalNewer: true });
-    const cfg = store.db.supabaseConfig;
-    const hasUnsyncedLocal = store.db.projects.some((p) => {
-      const t = new Date(p.updatedAt || p.createdAt || 0).getTime();
-      return !cfg.lastSyncAt || t > new Date(cfg.lastSyncAt).getTime();
-    });
-    if (hasUnsyncedLocal || (store.db.pendingDeletes && store.db.pendingDeletes.length)) {
-      await this.pushAll(store);
+    const role = this.getUserRole();
+    const res = await this.pullAll(store, { mergeLocalNewer: role !== 'sales_guest' });
+    if (role !== 'sales_guest') {
+      const cfg = store.db.supabaseConfig;
+      const hasUnsyncedLocal = store.db.projects.some((p) => {
+        const t = new Date(p.updatedAt || p.createdAt || 0).getTime();
+        return !cfg.lastSyncAt || t > new Date(cfg.lastSyncAt).getTime();
+      });
+      if (hasUnsyncedLocal || (role === 'admin' && store.db.pendingDeletes?.length)) {
+        await this.pushAll(store);
+      }
     }
     return res;
   }
 
   // -------------------------------------------------------------------------
-  // Supabase Realtime (WebSocket Phoenix Channels: Broadcast + postgres_changes)
+  // Supabase Realtime (Authenticated WebSocket Phoenix Channels)
   // -------------------------------------------------------------------------
   connectRealtime(cfg, callbacks = {}) {
     if (!this.isReady(cfg)) return;
@@ -834,6 +959,16 @@ export class SupabaseSync {
     return false;
   }
 
+  _sendRealtimeAccessToken(token) {
+    if (!token) return;
+    this._sendWs({
+      topic: 'realtime:bbi-studio-sync',
+      event: 'access_token',
+      payload: { access_token: token },
+      ref: this._nextRef(),
+    });
+  }
+
   sendRealtimePing(reason = 'update', extra = {}) {
     this._sendWs({
       topic: 'realtime:bbi-studio-sync',
@@ -876,12 +1011,9 @@ export class SupabaseSync {
                 { event: '*', schema: 'public', table: 'tasks' },
                 { event: '*', schema: 'public', table: 'bug_reports' },
                 { event: '*', schema: 'public', table: 'master_settings' },
-                { event: '*', schema: 'public', table: 'materials_accessories' },
-                { event: '*', schema: 'public', table: 'materials_pipes' },
-                { event: '*', schema: 'public', table: 'materials_weaving' },
               ],
             },
-            access_token: this._authToken || this._realtimeCfg.anonKey,
+            access_token: this.session.access_token,
           },
           ref: this._nextRef(),
         });
@@ -933,15 +1065,15 @@ export class SupabaseSync {
           clearTimeout(this._wsReconnectTimer);
           this._wsReconnectTimer = setTimeout(() => {
             if (this._realtimeShouldRun) {
-              this._openRealtimeSocket();
+              this.ensureValidSession(this._realtimeCfg).then((s) => {
+                if (s?.access_token) this._openRealtimeSocket();
+              });
             }
           }, delay);
         }
       };
 
-      ws.onerror = () => {
-        // onclose handles reconnect
-      };
+      ws.onerror = () => {};
     } catch {
       this.realtimeConnected = false;
       this._realtimeCallbacks?.onStatus?.(false);

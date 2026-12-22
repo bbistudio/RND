@@ -51,60 +51,46 @@ export function statusBadge(status) {
   return `<span class="badge badge-blue">${ICONS.edit} In Progress R&amp;D</span>`;
 }
 
-export function renderLogin(users, serverAvailable) {
-  const reviewUsers = users.filter((u) => u.role !== 'admin');
+export function renderLogin(_users, serverAvailable) {
   return `
     <div class="login-shell">
       <div class="login-hero">
         <div>
           <div class="login-brand">
-            <div class="login-brand-mark">BBI</div>
+            <img src="./icons/bbi-logo.jpg" alt="Logo BBI" style="width:44px;height:44px;border-radius:12px;object-fit:cover;" />
             <span>BBI COST STUDIO R&amp;D</span>
           </div>
           <h1 style="margin-top: 40px;">Sistem Terpusat R&amp;D, BOM &amp; Kalkulasi HPP Furniture.</h1>
           <p>Menghilangkan human-error spreadsheet dengan formula terkunci (hpp-formula-guard), tarif maju (forward-only rate snapshot), serta 3 master data material CSV terpisah.</p>
           <div class="login-feature-list">
-            <div class="login-feature-item"><strong>1. Isolasi RBAC Ketat:</strong> Antarmuka Tim R&amp;D menyembunyikan seluruh kolom nominal rupiah/USD &amp; margin secara menyeluruh.</div>
-            <div class="login-feature-item"><strong>2. 3 Master Material CSV Terpisah:</strong> Aksesoris (Pcs), Pipa Alu/Iron/SS (600cm/btg), dan Profil Anyaman Synthetic/Rope.</div>
-            <div class="login-feature-item"><strong>3. Alur 5 Tahap &amp; Approval Fisik Owner:</strong> Cetak form pengajuan HPP, kartu produk (.jpeg/.pdf), dan form workshop otomatis.</div>
+            <div class="login-feature-item"><strong>1. Login Per Orang &amp; RLS Ketat:</strong> Setiap pengguna masuk menggunakan akun masing-masing. Tidak ada akses review tanpa password.</div>
+            <div class="login-feature-item"><strong>2. Isolasi Harga RBAC:</strong> HPP BBI hanya tampil untuk Admin &amp; Costing. Tim R&amp;D dan Sales/Produksi hanya melihat spesifikasi &amp; kebutuhan bahan.</div>
+            <div class="login-feature-item"><strong>3. Alur 4 Langkah &amp; Approval Owner:</strong> Cetak form pengajuan HPP, kartu produk (.jpeg/.pdf), dan form workshop otomatis.</div>
           </div>
         </div>
         <div style="font-size: 12px; opacity: 0.72;">
-          Status Penyimpanan: ${serverAvailable ? 'Terhubung ke Server Lokal Python (CSV &amp; DB Persisten)' : 'Mode Browser Lokal (localStorage)'}
+          Status Penyimpanan: ${serverAvailable ? 'Terhubung ke Server Lokal Python &amp; Supabase Auth' : 'Terhubung ke Supabase Auth (RLS Aktif)'}
         </div>
       </div>
       <div class="login-panel">
         <div class="login-card">
-          <h2>Login Admin Workspace</h2>
-          <p class="card-subtitle">Masuk sebagai Admin dengan Email &amp; Password untuk akses penuh dan edit data.</p>
+          <h2>Login BBI Cost Studio</h2>
+          <p class="card-subtitle">Masuk dengan Email &amp; Password akun Anda. Hak akses otomatis mengikuti peran yang ditetapkan Admin.</p>
 
-          <form id="login-form" style="margin-top: 16px;" autocomplete="off">
+          <form id="login-form" style="margin-top: 18px;" autocomplete="on">
             <div class="field" style="margin-bottom: 12px;">
-              <label for="login-email">Email Admin</label>
-              <input id="login-email" name="email" type="email" class="input" placeholder="Masukkan email admin" autocomplete="off" required />
+              <label for="login-email">Email Akun</label>
+              <input id="login-email" name="email" type="email" class="input" placeholder="nama@perusahaan.com" autocomplete="username" required />
             </div>
-            <div class="field" style="margin-bottom: 16px;">
+            <div class="field" style="margin-bottom: 18px;">
               <label for="login-pin">Password</label>
-              <input id="login-pin" name="pin" type="password" class="input" placeholder="Masukkan password" autocomplete="current-password" required />
+              <input id="login-pin" name="pin" type="password" class="input" placeholder="Masukkan password akun Anda" autocomplete="current-password" required />
             </div>
-            <button type="submit" class="btn btn-primary" style="width: 100%;">Masuk sebagai Admin</button>
+            <button type="submit" class="btn btn-primary" style="width: 100%;">Masuk</button>
           </form>
 
-          <div style="margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line);">
-            <div style="font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 8px;">
-              Akses Review Cepat (Tanpa Password &bull; Read-Only)
-            </div>
-            <div class="role-quick-grid" style="grid-template-columns: 1fr; margin: 0;">
-              ${reviewUsers.map((u) => {
-                const meta = ROLE_META[u.role];
-                return `
-                  <button type="button" class="role-quick-btn" data-action="quick-login" data-user-id="${esc(u.id)}">
-                    <strong>${esc(meta.label)}</strong>
-                    <span>Mode review saja (tidak dapat mengedit data)</span>
-                  </button>
-                `;
-              }).join('')}
-            </div>
+          <div style="margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted);">
+            <strong>Belum punya akun?</strong> Pendaftaran publik dinonaktifkan demi keamanan. Hubungi Admin/Owner untuk dibuatkan akun di Supabase.
           </div>
         </div>
       </div>
@@ -115,9 +101,6 @@ export function renderLogin(users, serverAvailable) {
 export function renderAppShell(state, store, bodyHtml, pageMeta) {
   const user = state.currentUser;
   const roleMeta = getEffectiveRoleMeta(user);
-  const switchableUsers = state.adminUnlocked
-    ? store.db.users
-    : store.db.users.filter((u) => u.role !== 'admin');
   const pendingCount = store.db.projects.filter((p) => p.status !== 'approved').length;
   const approvedCount = store.db.projects.filter((p) => p.status === 'approved').length;
   const openTasks = store.db.tasks.filter((t) => t.status !== 'done').length;
@@ -200,14 +183,9 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
             ${store.db.supabaseConfig?.enabled
               ? `<span id="sync-status-badge" class="badge badge-emerald">${state.supaSyncing ? '<span class="sync-dot syncing"></span>Menyinkronkan...' : (state.supaRealtimeConnected ? '<span class="sync-dot live"></span>Realtime Aktif' : '<span class="sync-dot"></span>Supabase Terhubung')}</span>`
               : ''}
-            <select class="select" style="width:auto;min-height:32px;padding:4px 10px;font-size:12.5px;font-weight:600;" data-action="switch-role" title="Ganti Peran Aktif">
-              ${switchableUsers.map((u) => `
-                <option value="${esc(u.id)}" ${u.id === user.id ? 'selected' : ''}>${esc(ROLE_META[u.role].label)}</option>
-              `).join('')}
-            </select>
-            ${roleMeta.isReviewOnly ? '<span class="badge badge-slate">Mode Review (Read-Only)</span>' : ''}
-            ${!state.adminUnlocked ? `<button type="button" class="btn btn-sm" data-action="logout">Login Admin</button>` : ''}
-            ${!roleMeta.canSeePrices ? '<span class="badge badge-blue">Mode Tanpa Harga (R&amp;D)</span>' : ''}
+            <span class="badge ${esc(roleMeta.badgeClass)}">${esc(roleMeta.label)}</span>
+            ${roleMeta.isReviewOnly ? '<span class="badge badge-slate">Read-Only</span>' : ''}
+            ${!roleMeta.canSeePrices ? '<span class="badge badge-blue">Tanpa Harga HPP</span>' : ''}
             ${roleMeta.canEditBom && state.route !== 'project_detail' ? `
               <button type="button" class="btn btn-primary" data-action="open-new-project">${ICONS.plus} Proyek R&amp;D Baru</button>
             ` : ''}
@@ -374,7 +352,7 @@ export function renderDashboard(state, store) {
   return `
     ${singleLane ? `
       <div class="alert alert-info">
-        <div><strong>Mode Sales &amp; Produksi (Read-Only):</strong> Anda hanya melihat Kartu HPP &amp; Kartu R&amp;D berstatus <strong>Approved</strong> beserta kebutuhan bahan bersih/kotor sebagai acuan harga jual.</div>
+        <div><strong>Mode Sales &amp; Produksi (Read-Only • Tanpa HPP):</strong> Anda hanya melihat spesifikasi teknis, foto, dan kebutuhan bahan bersih/kotor dari Kartu berstatus <strong>Approved</strong>. Nilai HPP BBI disembunyikan sesuai kebijakan akses.</div>
       </div>
     ` : ''}
 
@@ -1930,16 +1908,16 @@ export function renderMasterSettings(state, store) {
     <div class="card" style="margin-top:18px;">
       <div class="card-header">
         <div>
-          <h3 class="card-title">Sinkronisasi Database Live Supabase</h3>
+          <h3 class="card-title">Sinkronisasi Database Supabase (RLS Aktif)</h3>
           <p class="card-subtitle">
             ${supa.enabled
-              ? 'Terhubung langsung ke Supabase (Satu Login Aplikasi). Perubahan data otomatis tersinkronisasi realtime antara PC, Web &amp; Smartphone.'
+              ? `Terhubung menggunakan sesi login <strong>${esc(state.currentUser?.email || '')}</strong> (${esc(ROLE_META[state.currentUser?.role]?.label || '')}). Akses database dikunci ketat oleh Row-Level Security (RLS).`
               : 'Hubungkan Project URL &amp; Anon Key sekali saja untuk mengaktifkan sinkronisasi realtime.'}
           </p>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <span class="badge ${supa.enabled ? 'badge-emerald' : 'badge-slate'}">
-            ${supa.enabled ? (state.supaRealtimeConnected ? 'Realtime Aktif' : 'Terhubung Otomatis') : 'Belum Dikonfigurasi'}
+            ${supa.enabled ? (state.supaRealtimeConnected ? 'Realtime Aktif' : 'Terhubung (RLS)') : 'Belum Dikonfigurasi'}
           </span>
           ${canEdit && supa.enabled ? `
             <button type="button" class="btn btn-sm" data-action="toggle-supa-setup">
@@ -1980,45 +1958,97 @@ export function renderMasterSettings(state, store) {
     </div>
 
     ${canEdit ? `
-      <form id="change-admin-password-form" class="card" style="margin-top:18px;">
+      <div class="card" style="margin-top:18px;">
         <div class="card-header">
           <div>
-            <h3 class="card-title">Keamanan &amp; Ganti Password Admin</h3>
-            <p class="card-subtitle">Ubah password login Admin aplikasi. Password baru otomatis tersinkronisasi ke semua perangkat.</p>
+            <h3 class="card-title">Pengaturan Pengguna &amp; Peran</h3>
+            <p class="card-subtitle">Atur peran setiap akun dari <code>users_profile</code>. Penambahan/hapus akun dilakukan di <strong>Supabase Dashboard &rarr; Authentication &rarr; Users</strong> (pendaftaran publik dimatikan).</p>
           </div>
-          <button type="submit" class="btn btn-primary">Simpan Password Baru</button>
+          <button type="button" class="btn btn-sm" data-action="refresh-user-profiles">Muat Daftar Pengguna</button>
         </div>
-        <div class="form-grid">
-          <div class="field">
-            <label>Password Lama *</label>
-            <input type="password" name="currentPin" class="input" required placeholder="Masukkan password saat ini" autocomplete="current-password" />
-          </div>
-          <div class="field">
-            <label>Password Baru *</label>
-            <input type="password" name="newPin" class="input" required minlength="4" placeholder="Minimal 4 karakter" autocomplete="new-password" />
-          </div>
-          <div class="field">
-            <label>Konfirmasi Password Baru *</label>
-            <input type="password" name="confirmPin" class="input" required minlength="4" placeholder="Ulangi password baru" autocomplete="new-password" />
-          </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>Nama</th><th>Email</th><th>Peran</th><th>Aksi</th></tr>
+            </thead>
+            <tbody>
+              ${(state.userProfiles || []).map((u) => `
+                <tr>
+                  <td><strong>${esc(u.full_name || '-')}</strong></td>
+                  <td>${esc(u.email)}</td>
+                  <td>
+                    <select class="select" style="width:auto;min-width:190px;" data-user-role-select="${esc(u.id)}">
+                      <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin / Owner</option>
+                      <option value="costing" ${u.role === 'costing' ? 'selected' : ''}>Costing</option>
+                      <option value="rnd" ${u.role === 'rnd' ? 'selected' : ''}>Tim R&amp;D &amp; Designer</option>
+                      <option value="sales_guest" ${u.role === 'sales_guest' ? 'selected' : ''}>Sales / Produksi (Tanpa HPP)</option>
+                    </select>
+                  </td>
+                  <td>
+                    <button type="button" class="btn btn-sm btn-primary" data-action="save-user-role" data-user-id="${esc(u.id)}">Simpan Peran</button>
+                  </td>
+                </tr>
+              `).join('') || `<tr><td colspan="4" style="text-align:center;color:var(--muted);">Klik "Muat Daftar Pengguna" untuk menampilkan akun terdaftar.</td></tr>`}
+            </tbody>
+          </table>
         </div>
-      </form>
+      </div>
     ` : ''}
+
+    <form id="change-admin-password-form" class="card" style="margin-top:18px;">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Keamanan &amp; Ganti Password Akun Saya</h3>
+          <p class="card-subtitle">Memperbarui password akun <strong>${esc(state.currentUser?.email || '')}</strong> langsung di Supabase Auth.</p>
+        </div>
+        <button type="submit" class="btn btn-primary">Simpan Password Baru</button>
+      </div>
+      <div class="form-grid">
+        <div class="field">
+          <label>Password Baru *</label>
+          <input type="password" name="newPin" class="input" required minlength="6" placeholder="Minimal 6 karakter" autocomplete="new-password" />
+        </div>
+        <div class="field">
+          <label>Konfirmasi Password Baru *</label>
+          <input type="password" name="confirmPin" class="input" required minlength="6" placeholder="Ulangi password baru" autocomplete="new-password" />
+        </div>
+      </div>
+    </form>
   `;
 }
 
 // ---------------------------------------------------------------------------
-// Audit Log (Admin Only)
+// Audit Log (Admin Only — Append-Only, Filterable)
 // ---------------------------------------------------------------------------
-export function renderAuditLogs(store) {
+export function renderAuditLogs(store, state = {}) {
+  const q = (state.auditSearch || '').toLowerCase();
+  const actionFilter = state.auditActionFilter || 'all';
+  const allLogs = store.db.auditLogs || [];
+  const actionTypes = [...new Set(allLogs.map((l) => l.action).filter(Boolean))].sort();
+  const rows = allLogs.filter((l) => {
+    const matchAction = actionFilter === 'all' || l.action === actionFilter;
+    const text = `${l.actorName || ''} ${l.actorRole || ''} ${l.action || ''} ${l.entityType || ''} ${l.entityId || ''} ${typeof l.detail === 'string' ? l.detail : JSON.stringify(l.detail || {})}`.toLowerCase();
+    return matchAction && (!q || text.includes(q));
+  });
+
   return `
+    <div class="alert alert-info">
+      <div><strong>Audit Log Append-Only (Tamper-Evident):</strong> Sesuai RLS di <code>schema.sql</code>, hanya Admin yang dapat membaca Audit Log, dan tidak ada peran yang dapat mengubah atau menghapus catatan yang sudah tercatat.</div>
+    </div>
     <div class="card">
       <div class="card-header">
         <div>
           <h3 class="card-title">Audit Log Aktivitas Sistem</h3>
-          <p class="card-subtitle">Mencatat perubahan Master Tarif, Import/Edit CSV Material, dan Approval Proyek.</p>
+          <p class="card-subtitle">Mencatat login/logout, perubahan peran, Master Tarif, Import/Edit CSV Material, dan Approval Proyek.</p>
         </div>
-        <span class="badge badge-slate">${store.db.auditLogs.length} Catatan</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input type="search" class="input" style="width:210px;" placeholder="Cari aktor / SKU / detail..." value="${esc(state.auditSearch || '')}" data-action="search-audit" />
+          <select class="select" style="width:200px;" data-action="filter-audit-action">
+            <option value="all" ${actionFilter === 'all' ? 'selected' : ''}>Semua Aksi (${allLogs.length})</option>
+            ${actionTypes.map((a) => `<option value="${esc(a)}" ${actionFilter === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}
+          </select>
+          <span class="badge badge-slate">${rows.length} Ditampilkan</span>
+        </div>
       </div>
       <div class="table-wrap">
         <table class="data-table">
@@ -2026,7 +2056,7 @@ export function renderAuditLogs(store) {
             <tr><th>Waktu</th><th>Pengguna</th><th>Peran</th><th>Aksi</th><th>Entitas</th><th>Detail</th></tr>
           </thead>
           <tbody>
-            ${store.db.auditLogs.map((l) => `
+            ${rows.map((l) => `
               <tr>
                 <td style="white-space:nowrap;">${new Date(l.createdAt).toLocaleString('id-ID')}</td>
                 <td><strong>${esc(l.actorName)}</strong></td>
@@ -2035,7 +2065,7 @@ export function renderAuditLogs(store) {
                 <td>${esc(l.entityType)} (${esc(l.entityId)})</td>
                 <td>${esc(typeof l.detail === 'string' ? l.detail : JSON.stringify(l.detail))}</td>
               </tr>
-            `).join('')}
+            `).join('') || `<tr><td colspan="6" style="text-align:center;color:var(--muted);">Tidak ada log yang cocok dengan filter.</td></tr>`}
           </tbody>
         </table>
       </div>

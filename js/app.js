@@ -53,6 +53,9 @@ const state = {
   projectStageFilter: 'all',
   materialTab: 'accessories',
   materialSearch: '',
+  auditSearch: '',
+  auditActionFilter: 'all',
+  userProfiles: [],
   supaSyncing: false,
   supaRealtimeConnected: false,
   showSupaSetup: false,
@@ -287,7 +290,7 @@ function render() {
       bodyHtml = renderMasterSettings(state, store);
       break;
     case 'audit':
-      bodyHtml = renderAuditLogs(store);
+      bodyHtml = renderAuditLogs(store, state);
       break;
     default:
       bodyHtml = renderDashboard(state, store);
@@ -832,24 +835,50 @@ function bindEvents() {
     if (!btn) return;
     const action = btn.dataset.action;
 
-    if (action === 'quick-login') {
-      const user = store.db.users.find((u) => u.id === btn.dataset.userId && u.role !== 'admin');
-      if (user) {
-        state.currentUser = user;
-        state.adminUnlocked = false;
-        state.route = 'dashboard';
-        localStorage.setItem(SESSION_KEY, user.id);
+    if (action === 'logout') {
+      if (state.currentUser) {
+        store.logAudit(state.currentUser, 'LOGOUT', 'auth', state.currentUser.email, 'Keluar dari aplikasi.');
+        await store.saveDb({ skipSync: true }).catch(() => {});
+      }
+      await supaSync.signOut(store.db.supabaseConfig);
+      state.currentUser = null;
+      state.adminUnlocked = false;
+      state.userProfiles = [];
+      localStorage.removeItem(SESSION_KEY);
+      render();
+      showToast('Anda telah keluar.', 'info');
+      return;
+    }
+
+    if (action === 'refresh-user-profiles') {
+      if (state.currentUser?.role !== 'admin') return;
+      try {
+        state.userProfiles = await supaSync.listProfiles(store.db.supabaseConfig);
         render();
-        showToast(`Masuk mode review: ${ROLE_META[user.role].label}`, 'info');
+        showToast(`Daftar pengguna dimuat (${state.userProfiles.length} akun).`, 'success');
+      } catch (err) {
+        showToast(`Gagal memuat pengguna: ${err.message}`, 'error');
       }
       return;
     }
 
-    if (action === 'logout') {
-      state.currentUser = null;
-      state.adminUnlocked = false;
-      localStorage.setItem(SESSION_KEY, '__logged_out__');
-      render();
+    if (action === 'save-user-role') {
+      if (state.currentUser?.role !== 'admin') return;
+      const userId = btn.dataset.userId;
+      const sel = app.querySelector(`[data-user-role-select="${CSS.escape(userId)}"]`);
+      const newRole = sel?.value;
+      if (!userId || !newRole) return;
+      try {
+        await supaSync.updateUserRole(store.db.supabaseConfig, userId, newRole);
+        const target = (state.userProfiles || []).find((u) => u.id === userId);
+        if (target) target.role = newRole;
+        store.logAudit(state.currentUser, 'CHANGE_USER_ROLE', 'users_profile', target?.email || userId, `Peran diubah menjadi ${newRole}.`);
+        await store.saveDb();
+        render();
+        showToast(`Peran pengguna diperbarui ke ${ROLE_META[newRole]?.label || newRole}.`, 'success');
+      } catch (err) {
+        showToast(`Gagal mengubah peran: ${err.message}`, 'error');
+      }
       return;
     }
 
@@ -1362,15 +1391,10 @@ function bindEvents() {
   app.addEventListener('change', async (e) => {
     const el = e.target;
 
-    // Role switcher in topbar
-    if (el.dataset.action === 'switch-role') {
-      const nextUser = store.db.users.find((u) => u.id === el.value);
-      if (nextUser && (nextUser.role !== 'admin' || state.adminUnlocked)) {
-        state.currentUser = nextUser;
-        localStorage.setItem(SESSION_KEY, nextUser.id);
-        render();
-        showToast(`Beralih ke peran ${ROLE_META[nextUser.role].label}`, 'info');
-      }
+    // Audit Log Action Filter
+    if (el.dataset.action === 'filter-audit-action') {
+      state.auditActionFilter = el.value;
+      render();
       return;
     }
 
@@ -1644,6 +1668,13 @@ function bindEvents() {
       if (restored) { restored.focus(); restored.setSelectionRange(el.value.length, el.value.length); }
       return;
     }
+    if (el.dataset.action === 'search-audit') {
+      state.auditSearch = el.value;
+      render();
+      const restored = app.querySelector('[data-action="search-audit"]');
+      if (restored) { restored.focus(); restored.setSelectionRange(el.value.length, el.value.length); }
+      return;
+    }
     // Live in-memory + fast local & realtime sync on input without wiping focus
     const proj = el.dataset?.costingId
       ? store.db.projects.find((p) => p.id === el.dataset.costingId)
@@ -1709,31 +1740,31 @@ function bindEvents() {
       e.preventDefault();
       const fd = new FormData(form);
       const email = String(fd.get('email') || '').trim().toLowerCase();
-      const pin = String(fd.get('pin') || '').trim();
-      const user = store.db.users.find((u) => u.email.toLowerCase() === email && u.pin === pin);
-      if (!user) {
-        showToast('Email atau password tidak cocok.', 'error');
+      const password = String(fd.get('pin') || '');
+      if (!email || !password) {
+        showToast('Isi email dan password.', 'error');
         return;
       }
-      state.currentUser = user;
-      state.adminUnlocked = user.role === 'admin';
-      state.route = 'dashboard';
-      localStorage.setItem(SESSION_KEY, user.id);
-
-      // Single login: immediately connect Supabase Realtime & sync data
-      if (supaSync.isReady(store.db.supabaseConfig)) {
-        try {
-          await supaSync.smartInitialSync(store);
-        } catch (syncErr) {
-          console.warn('Initial sync gagal:', syncErr.message);
+      if (!supaSync.isConfigured(store.db.supabaseConfig)) {
+        showToast('Konfigurasi Supabase belum diisi.', 'error');
+        return;
+      }
+      try {
+        const session = await supaSync.signIn(store.db.supabaseConfig, email, password);
+        state.currentUser = session.user;
+        state.adminUnlocked = session.user.role === 'admin';
+        state.route = 'dashboard';
+        store.logAudit(session.user, 'LOGIN', 'auth', session.user.email, `Login berhasil (${ROLE_META[session.user.role]?.label || session.user.role}).`);
+        await supaSync.smartInitialSync(store);
+        if (session.user.role === 'admin') {
+          state.userProfiles = await supaSync.listProfiles(store.db.supabaseConfig).catch(() => []);
         }
         startRealtimeSync();
-        showToast(`Masuk sebagai ${user.name} & Realtime Sync aktif!`, 'success');
-      } else {
-        showToast(`Masuk sebagai ${user.name}`, 'success');
+        render();
+        showToast(`Selamat datang, ${session.user.name} (${ROLE_META[session.user.role]?.label || session.user.role}).`, 'success');
+      } catch (err) {
+        showToast(`Login gagal: ${err.message}`, 'error');
       }
-
-      render();
       return;
     }
 
@@ -1788,20 +1819,13 @@ function bindEvents() {
 
     if (form.id === 'change-admin-password-form') {
       e.preventDefault();
-      if (state.currentUser?.role !== 'admin') return;
+      if (!state.currentUser) return;
       const fd = new FormData(form);
-      const currentPin = String(fd.get('currentPin') || '').trim();
-      const newPin = String(fd.get('newPin') || '').trim();
-      const confirmPin = String(fd.get('confirmPin') || '').trim();
-      const adminUser = store.db.users.find((u) => u.id === 'u_admin' || u.role === 'admin');
-      if (!adminUser) return;
+      const newPin = String(fd.get('newPin') || '');
+      const confirmPin = String(fd.get('confirmPin') || '');
 
-      if (currentPin !== adminUser.pin) {
-        showToast('Password lama tidak cocok.', 'error');
-        return;
-      }
-      if (newPin.length < 4) {
-        showToast('Password baru minimal 4 karakter.', 'error');
+      if (newPin.length < 6) {
+        showToast('Password baru minimal 6 karakter.', 'error');
         return;
       }
       if (newPin !== confirmPin) {
@@ -1809,14 +1833,15 @@ function bindEvents() {
         return;
       }
 
-      adminUser.pin = newPin;
-      if (state.currentUser.id === adminUser.id) {
-        state.currentUser.pin = newPin;
+      try {
+        await supaSync.changeOwnPassword(store.db.supabaseConfig, newPin);
+        store.logAudit(state.currentUser, 'CHANGE_PASSWORD', 'auth', state.currentUser.email, 'Password akun diperbarui di Supabase Auth.');
+        await store.saveDb();
+        form.reset();
+        showToast('Password akun Anda berhasil diperbarui di Supabase Auth!', 'success');
+      } catch (err) {
+        showToast(`Gagal mengubah password: ${err.message}`, 'error');
       }
-      store.logAudit(state.currentUser, 'CHANGE_ADMIN_PASSWORD', 'users', adminUser.email, 'Password Admin diperbarui.');
-      await store.saveDb();
-      form.reset();
-      showToast('Password Admin berhasil diperbarui & tersinkronisasi!', 'success');
     }
   });
 
@@ -1996,12 +2021,25 @@ function bindEvents() {
 async function bootstrap() {
   await store.init();
   store.onAfterSave = scheduleAutoSync;
-  const savedUserId = localStorage.getItem(SESSION_KEY);
-  if (savedUserId && savedUserId !== '__logged_out__') {
-    const found = store.db.users.find((u) => u.id === savedUserId) || null;
-    if (found) {
-      state.currentUser = found;
-      state.adminUnlocked = found.role === 'admin';
+  // Remove legacy spoofable SESSION_KEY
+  try { localStorage.removeItem(SESSION_KEY); } catch {}
+
+  supaSync.onSessionExpired = () => {
+    state.currentUser = null;
+    state.adminUnlocked = false;
+    state.userProfiles = [];
+    render();
+    showToast('Sesi login Anda berakhir. Silakan login kembali.', 'info');
+  };
+
+  if (supaSync.session?.access_token && supaSync.isConfigured(store.db.supabaseConfig)) {
+    const valid = await supaSync.ensureValidSession(store.db.supabaseConfig);
+    if (valid?.user) {
+      state.currentUser = valid.user;
+      state.adminUnlocked = valid.user.role === 'admin';
+    } else {
+      state.currentUser = null;
+      state.adminUnlocked = false;
     }
   } else {
     state.currentUser = null;
@@ -2009,12 +2047,10 @@ async function bootstrap() {
   }
 
   bindEvents();
-  const adminAcc = (store.db.users || []).find((u) => u.id === 'u_admin' || u.role === 'admin');
-  if (adminAcc) supaSync.setFallbackCredentials(adminAcc.email, adminAcc.pin);
   render();
 
   const flushOnExit = () => {
-    if (state.route === 'project_detail') {
+    if (state.route === 'project_detail' && state.currentUser?.role !== 'sales_guest') {
       const activeProj = flushActiveProjectInputs();
       if (activeProj) {
         activeProj.updatedAt = new Date().toISOString();
@@ -2030,6 +2066,9 @@ async function bootstrap() {
   if (supaSync.isReady(store.db.supabaseConfig)) {
     try {
       await supaSync.smartInitialSync(store);
+      if (state.currentUser?.role === 'admin') {
+        state.userProfiles = await supaSync.listProfiles(store.db.supabaseConfig).catch(() => []);
+      }
       startRealtimeSync();
       render();
     } catch (err) {
