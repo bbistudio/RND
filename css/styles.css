@@ -229,11 +229,11 @@ button, input, select, textarea {
 }
 
 .sidebar-header {
-  padding: 18px 16px 16px;
+  padding: 18px 14px 16px;
   border-bottom: 1px solid var(--sidebar-border);
   display: flex;
   align-items: center;
-  gap: 13px;
+  gap: 12px;
 }
 
 .sidebar-logo {
@@ -259,14 +259,21 @@ button, input, select, textarea {
 
 .sidebar-title {
   color: #ffffff;
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
   font-weight: 800;
-  font-size: 14.5px;
-  line-height: 1.2;
+  font-size: 18.5px;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  white-space: nowrap;
 }
 
 .sidebar-sub {
-  font-size: 11px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--sidebar-text);
+  margin-top: 4px;
+  line-height: 1.2;
 }
 
 .sidebar-nav {
