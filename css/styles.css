@@ -229,23 +229,32 @@ button, input, select, textarea {
 }
 
 .sidebar-header {
-  padding: 20px 18px 16px;
+  padding: 18px 16px 16px;
   border-bottom: 1px solid var(--sidebar-border);
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 13px;
 }
 
 .sidebar-logo {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--sidebar-active-bg);
-  color: #ffffff;
-  display: grid;
-  place-items: center;
-  font-weight: 800;
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  background: #237444;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
   flex-shrink: 0;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
+}
+
+.sidebar-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.06);
+  display: block;
 }
 
 .sidebar-title {

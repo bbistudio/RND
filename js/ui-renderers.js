@@ -135,7 +135,9 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
       <div class="mobile-nav-backdrop" data-action="close-mobile-nav"></div>
       <aside class="sidebar">
         <div class="sidebar-header">
-          <div class="sidebar-logo">BBI</div>
+          <div class="sidebar-logo">
+            <img src="./icons/bbi-logo.jpg" alt="Logo BBI BaleBali International" />
+          </div>
           <div>
             <div class="sidebar-title">BBI Cost Studio</div>
             <div class="sidebar-sub">R&amp;D &amp; HPP System</div>
