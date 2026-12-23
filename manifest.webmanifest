@@ -8,8 +8,8 @@
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone"],
   "orientation": "any",
-  "background_color": "#071518",
-  "theme_color": "#193940",
+  "background_color": "#16211b",
+  "theme_color": "#46694a",
   "icons": [
     {
       "src": "./icons/icon-192.png",

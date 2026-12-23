@@ -3404,3 +3404,643 @@ table.data-table th.num, table.data-table td.num {
   50% { transform: translateX(185%); }
   100% { transform: translateX(310%); }
 }
+
+/* ==========================================================================
+   JAPANDI & WABI SABI LIVING ROOM — UI/UX PRO MAX GLASSMORPHIC THEME
+   Palette: Sage #6f8679 | Forest #46694a | Warm Beige #d8d1c5 | Rattan #b4926c
+   ========================================================================== */
+
+:root {
+  --japandi-sage: #6f8679;
+  --japandi-forest: #46694a;
+  --japandi-forest-deep: #2f4934;
+  --japandi-beige: #d8d1c5;
+  --japandi-linen: #f4efe6;
+  --japandi-rattan: #b4926c;
+  --japandi-rattan-light: #d2b28c;
+
+  --sidebar-bg: rgba(31, 46, 36, 0.80);
+  --sidebar-hover: rgba(216, 209, 197, 0.12);
+  --sidebar-border: rgba(216, 209, 197, 0.18);
+  --sidebar-text: #d4cdc1;
+  --sidebar-active-bg: linear-gradient(90deg, rgba(180, 146, 108, 0.30) 0%, rgba(70, 105, 74, 0.24) 100%);
+  --sidebar-active-text: #faf7f2;
+
+  --bg: #ece7df;
+  --surface: rgba(250, 247, 242, 0.72);
+  --surface-soft: rgba(239, 234, 225, 0.68);
+  --ink: #223027;
+  --ink-secondary: #435449;
+  --muted: #5d6e64;
+  --line: rgba(70, 105, 74, 0.16);
+
+  --accent: #46694a;
+  --accent-hover: #38563b;
+  --accent-soft: rgba(70, 105, 74, 0.12);
+  --emerald: #46694a;
+  --emerald-soft: rgba(111, 134, 121, 0.18);
+  --amber: #b4926c;
+  --amber-soft: rgba(180, 146, 108, 0.18);
+}
+
+/* Full-bleed Japandi Living Room Background (Light Mode) */
+.main-area {
+  background-color: #dcd6cb;
+  background-image: none;
+}
+
+.main-area::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 1;
+  background-image:
+    linear-gradient(180deg, rgba(244, 239, 230, 0.36) 0%, rgba(232, 226, 215, 0.48) 100%),
+    url("../icons/japandi-bg.jpg");
+  background-position: center center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+.sidebar {
+  background: linear-gradient(180deg, rgba(30, 44, 34, 0.80) 0%, rgba(22, 33, 25, 0.84) 100%);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  border-right: 1px solid rgba(216, 209, 197, 0.18);
+}
+
+.nav-btn.active {
+  background: linear-gradient(90deg, rgba(180, 146, 108, 0.28) 0%, rgba(70, 105, 74, 0.26) 100%);
+  border: 1px solid rgba(210, 178, 140, 0.42);
+  box-shadow: inset 3px 0 0 #d2b28c;
+  color: #faf7f2;
+}
+
+.nav-btn.active .nav-btn-icon {
+  background: rgba(180, 146, 108, 0.24);
+  border-color: rgba(210, 178, 140, 0.48);
+  color: #ebd0ad;
+}
+
+.sidebar-theme-btn {
+  background: rgba(216, 209, 197, 0.10);
+  border-color: rgba(216, 209, 197, 0.24);
+  color: #f4efe6;
+}
+
+.sidebar-theme-btn:hover {
+  background: rgba(180, 146, 108, 0.24);
+  border-color: rgba(210, 178, 140, 0.50);
+  color: #ffffff;
+}
+
+.topbar {
+  background: rgba(250, 247, 242, 0.66);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border-bottom: 1px solid rgba(70, 105, 74, 0.15);
+}
+
+.topbar-title {
+  background: linear-gradient(135deg, rgba(250, 247, 242, 0.78) 0%, rgba(216, 209, 197, 0.45) 100%);
+  border: 1px solid rgba(111, 134, 121, 0.28);
+}
+
+.card,
+.kpi-card,
+.stage-stepper-panel,
+.stage-nav-bar,
+.bom-section,
+.modal-box,
+.bento-lane,
+.project-card {
+  background: rgba(250, 247, 242, 0.74);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.76);
+  box-shadow:
+    0 8px 28px rgba(34, 48, 39, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+.kpi-icon {
+  background: linear-gradient(135deg, rgba(70, 105, 74, 0.15) 0%, rgba(180, 146, 108, 0.16) 100%);
+  border: 1px solid rgba(70, 105, 74, 0.26);
+  color: #38563b;
+}
+
+.btn-primary,
+.btn-emerald {
+  background: linear-gradient(135deg, #527a57 0%, #3d5d41 100%);
+  border-color: #46694a;
+  color: #faf7f2;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgba(47, 73, 52, 0.24);
+}
+
+.btn-primary:hover:not(:disabled),
+.btn-emerald:hover:not(:disabled) {
+  background: linear-gradient(135deg, #5f8c64 0%, #46694a 100%);
+  border-color: #5f8c64;
+  color: #ffffff;
+}
+
+.bom-total-amount {
+  color: #2f4934;
+  background: rgba(70, 105, 74, 0.12);
+  border-color: rgba(70, 105, 74, 0.28);
+}
+
+.cost-bar-fill {
+  background: linear-gradient(90deg, #46694a 0%, #b4926c 100%);
+}
+
+/* Login Shell (Light Mode) */
+.login-shell {
+  background-color: #dcd6cb;
+  background-image: none;
+}
+
+.login-shell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(135deg, rgba(244, 239, 230, 0.28) 0%, rgba(216, 209, 197, 0.42) 100%),
+    url("../icons/japandi-bg.jpg");
+  background-position: center center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+.login-card {
+  background: rgba(250, 247, 242, 0.78);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.80);
+  box-shadow: 0 22px 54px rgba(34, 48, 39, 0.18);
+}
+
+.login-center-brand h1 {
+  color: #1f2e25;
+  text-shadow: 0 1px 10px rgba(250, 247, 242, 0.85);
+}
+
+.login-center-sub {
+  color: #36473d;
+  font-weight: 600;
+  text-shadow: 0 1px 8px rgba(250, 247, 242, 0.85);
+}
+
+.login-role-tab.active {
+  background: linear-gradient(135deg, #527a57 0%, #3d5d41 100%);
+  border-color: #46694a;
+  color: #faf7f2;
+}
+
+/* ==========================================================================
+   DARK MODE — DEEP PINE-SAGE & WARM RATTAN GLASSMORPHISM (Default)
+   ========================================================================== */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --sidebar-bg: rgba(21, 32, 26, 0.72);
+  --sidebar-hover: rgba(216, 209, 197, 0.10);
+  --sidebar-border: rgba(216, 209, 197, 0.15);
+  --sidebar-text: #d0cac0;
+  --sidebar-active-bg: linear-gradient(90deg, rgba(180, 146, 108, 0.28) 0%, rgba(70, 105, 74, 0.30) 100%);
+  --sidebar-active-text: #faf7f2;
+
+  --bg: #17231c;
+  --surface: rgba(24, 37, 29, 0.68);
+  --surface-soft: rgba(18, 29, 22, 0.64);
+  --ink: #f4efe6;
+  --ink-secondary: #d8d1c5;
+  --muted: #b0b9b0;
+  --line: rgba(216, 209, 197, 0.16);
+
+  --accent: #7da681;
+  --accent-hover: #8eb892;
+  --accent-soft: rgba(125, 166, 129, 0.18);
+  --blue: #d2b28c;
+  --blue-soft: rgba(180, 146, 108, 0.18);
+  --amber: #e2be8f;
+  --amber-soft: rgba(180, 146, 108, 0.20);
+  --emerald: #7da681;
+  --emerald-soft: rgba(70, 105, 74, 0.28);
+  --red: #f1948a;
+  --red-soft: rgba(231, 76, 60, 0.18);
+
+  --shadow: 0 10px 30px rgba(10, 18, 13, 0.34), inset 0 1px 0 rgba(216, 209, 197, 0.10);
+  --shadow-lg: 0 22px 54px rgba(8, 14, 10, 0.56), inset 0 1px 0 rgba(216, 209, 197, 0.14);
+}
+
+:root[data-theme="dark"] body {
+  background-color: #16211b;
+}
+
+:root[data-theme="dark"] .main-area {
+  background-color: #16211b;
+  background-image: none;
+}
+
+:root[data-theme="dark"] .main-area::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 1;
+  background-image:
+    linear-gradient(180deg, rgba(20, 31, 24, 0.56) 0%, rgba(16, 25, 20, 0.66) 100%),
+    url("../icons/japandi-bg.jpg");
+  background-position: center center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+:root[data-theme="dark"] .sidebar {
+  background: linear-gradient(180deg, rgba(21, 32, 26, 0.74) 0%, rgba(15, 24, 19, 0.80) 100%);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  border-right: 1px solid rgba(216, 209, 197, 0.15);
+  box-shadow: 8px 0 32px rgba(8, 14, 10, 0.28);
+}
+
+:root[data-theme="dark"] .sidebar-footer {
+  background: rgba(12, 20, 15, 0.44);
+  border-top-color: rgba(216, 209, 197, 0.12);
+}
+
+:root[data-theme="dark"] .sidebar-dataset-card {
+  background: rgba(24, 38, 30, 0.52);
+  border-color: rgba(216, 209, 197, 0.15);
+}
+
+:root[data-theme="dark"] .sidebar-dataset-row {
+  color: #c9c2b6;
+}
+
+:root[data-theme="dark"] .sidebar-theme-btn {
+  background: rgba(180, 146, 108, 0.14);
+  border-color: rgba(216, 209, 197, 0.22);
+  color: #f4efe6;
+}
+
+:root[data-theme="dark"] .nav-section-label {
+  color: rgba(216, 209, 197, 0.54);
+}
+
+:root[data-theme="dark"] .nav-btn.active {
+  background: linear-gradient(90deg, rgba(180, 146, 108, 0.28) 0%, rgba(70, 105, 74, 0.30) 100%);
+  border: 1px solid rgba(210, 178, 140, 0.42);
+  box-shadow: inset 3px 0 0 #d2b28c, 0 6px 18px rgba(8, 14, 10, 0.20);
+  color: #faf7f2;
+}
+
+:root[data-theme="dark"] .nav-btn.active .nav-btn-icon {
+  background: rgba(180, 146, 108, 0.24);
+  border-color: rgba(210, 178, 140, 0.48);
+  color: #ebd0ad;
+}
+
+:root[data-theme="dark"] .topbar {
+  background: rgba(20, 31, 24, 0.62);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border-bottom: 1px solid rgba(216, 209, 197, 0.14);
+}
+
+:root[data-theme="dark"] .topbar-title {
+  background: linear-gradient(135deg, rgba(70, 105, 74, 0.32) 0%, rgba(24, 37, 29, 0.62) 100%);
+  border: 1px solid rgba(216, 209, 197, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme="dark"] .topbar-rate-pill {
+  background: rgba(180, 146, 108, 0.16);
+  border-color: rgba(210, 178, 140, 0.34);
+}
+
+:root[data-theme="dark"] .topbar-rate-pill strong {
+  color: #ebd0ad;
+}
+
+:root[data-theme="dark"] .card,
+:root[data-theme="dark"] .kpi-card,
+:root[data-theme="dark"] .stage-stepper-panel,
+:root[data-theme="dark"] .stage-nav-bar,
+:root[data-theme="dark"] .bom-section,
+:root[data-theme="dark"] .modal-box {
+  background: linear-gradient(155deg, rgba(28, 42, 33, 0.72) 0%, rgba(20, 31, 25, 0.68) 100%);
+  backdrop-filter: blur(20px) saturate(135%);
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  border: 1px solid rgba(216, 209, 197, 0.17);
+  box-shadow:
+    0 10px 30px rgba(8, 14, 10, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme="dark"] .kpi-card:hover {
+  border-color: rgba(210, 178, 140, 0.38);
+  box-shadow:
+    0 14px 34px rgba(8, 14, 10, 0.44),
+    inset 0 1px 0 rgba(216, 209, 197, 0.16);
+}
+
+:root[data-theme="dark"] .kpi-icon {
+  background: linear-gradient(135deg, rgba(180, 146, 108, 0.24) 0%, rgba(70, 105, 74, 0.28) 100%);
+  border: 1px solid rgba(210, 178, 140, 0.36);
+  color: #ebd0ad;
+  box-shadow: 0 6px 16px rgba(10, 18, 13, 0.22);
+}
+
+:root[data-theme="dark"] .bento-lane {
+  background: rgba(22, 34, 27, 0.64);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border: 1px solid rgba(216, 209, 197, 0.16);
+}
+
+:root[data-theme="dark"] .bento-lane-approved {
+  background: linear-gradient(155deg, rgba(70, 105, 74, 0.28) 0%, rgba(22, 34, 27, 0.68) 56%);
+  border-color: rgba(125, 166, 129, 0.34);
+}
+
+:root[data-theme="dark"] .bento-lane-pending {
+  background: linear-gradient(155deg, rgba(180, 146, 108, 0.20) 0%, rgba(22, 34, 27, 0.68) 56%);
+  border-color: rgba(210, 178, 140, 0.32);
+}
+
+:root[data-theme="dark"] .project-card {
+  background: linear-gradient(160deg, rgba(30, 46, 36, 0.72) 0%, rgba(20, 31, 25, 0.68) 100%);
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  border: 1px solid rgba(216, 209, 197, 0.17);
+}
+
+:root[data-theme="dark"] .project-card:hover {
+  border-color: rgba(210, 178, 140, 0.44);
+  box-shadow: 0 16px 36px rgba(8, 14, 10, 0.44);
+}
+
+:root[data-theme="dark"] .project-thumb-row,
+:root[data-theme="dark"] .project-thumb {
+  background: rgba(16, 25, 20, 0.72);
+  border-color: rgba(216, 209, 197, 0.18);
+}
+
+:root[data-theme="dark"] .bento-cell,
+:root[data-theme="dark"] .frame-meta-bar,
+:root[data-theme="dark"] .qc-item {
+  background: rgba(18, 29, 22, 0.56);
+  border-color: rgba(216, 209, 197, 0.14);
+}
+
+:root[data-theme="dark"] .qc-item.checked {
+  background: rgba(70, 105, 74, 0.28);
+  border-color: rgba(125, 166, 129, 0.44);
+  color: #d6e9d7;
+}
+
+:root[data-theme="dark"] .project-price-strip {
+  background: linear-gradient(135deg, rgba(180, 146, 108, 0.16) 0%, rgba(22, 34, 27, 0.62) 100%);
+  border-color: rgba(210, 178, 140, 0.30);
+}
+
+:root[data-theme="dark"] .project-footer,
+:root[data-theme="dark"] .modal-foot {
+  background: rgba(16, 25, 20, 0.56);
+  border-top-color: rgba(216, 209, 197, 0.14);
+}
+
+:root[data-theme="dark"] .project-sku-pill {
+  color: #ebd0ad;
+  background: rgba(180, 146, 108, 0.18);
+  border-color: rgba(210, 178, 140, 0.34);
+}
+
+:root[data-theme="dark"] .bom-section-head {
+  background: rgba(20, 31, 25, 0.68);
+  border-bottom-color: rgba(216, 209, 197, 0.15);
+}
+
+:root[data-theme="dark"] .bom-total-amount {
+  color: #ebd0ad;
+  background: rgba(180, 146, 108, 0.16);
+  border-color: rgba(210, 178, 140, 0.38);
+}
+
+:root[data-theme="dark"] .btn {
+  background: rgba(31, 46, 36, 0.68);
+  border-color: rgba(216, 209, 197, 0.22);
+  color: #f4efe6;
+}
+
+:root[data-theme="dark"] .btn:hover:not(:disabled) {
+  background: rgba(42, 62, 48, 0.82);
+  border-color: rgba(210, 178, 140, 0.42);
+}
+
+:root[data-theme="dark"] .btn-primary,
+:root[data-theme="dark"] .btn-emerald {
+  background: linear-gradient(135deg, #5d8762 0%, #426346 100%);
+  border-color: #7da681;
+  color: #faf7f2;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgba(10, 18, 13, 0.34);
+}
+
+:root[data-theme="dark"] .btn-primary:hover:not(:disabled),
+:root[data-theme="dark"] .btn-emerald:hover:not(:disabled) {
+  background: linear-gradient(135deg, #6b9970 0%, #4c7351 100%);
+  border-color: #93bd98;
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] .badge-emerald {
+  background: rgba(70, 105, 74, 0.30);
+  color: #d6e9d7;
+  border-color: rgba(125, 166, 129, 0.42);
+}
+
+:root[data-theme="dark"] .badge-amber {
+  background: rgba(180, 146, 108, 0.22);
+  color: #f0d7b5;
+  border-color: rgba(210, 178, 140, 0.40);
+}
+
+:root[data-theme="dark"] .badge-blue {
+  background: rgba(111, 134, 121, 0.26);
+  color: #e4ebe6;
+  border-color: rgba(154, 176, 163, 0.36);
+}
+
+:root[data-theme="dark"] .input,
+:root[data-theme="dark"] .select,
+:root[data-theme="dark"] .textarea {
+  background: rgba(16, 25, 20, 0.72);
+  border-color: rgba(216, 209, 197, 0.22);
+  color: #f4efe6;
+}
+
+:root[data-theme="dark"] .input:focus,
+:root[data-theme="dark"] .select:focus,
+:root[data-theme="dark"] .textarea:focus {
+  border-color: #d2b28c;
+  box-shadow: 0 0 0 3px rgba(180, 146, 108, 0.22);
+}
+
+:root[data-theme="dark"] .table-wrap {
+  background: rgba(17, 27, 21, 0.58);
+  border-color: rgba(216, 209, 197, 0.16);
+}
+
+:root[data-theme="dark"] table.data-table th {
+  background: rgba(31, 46, 36, 0.76);
+  color: #ece6dc;
+  border-bottom-color: rgba(216, 209, 197, 0.18);
+}
+
+:root[data-theme="dark"] table.data-table td {
+  border-bottom-color: rgba(216, 209, 197, 0.10);
+  color: #ebe6dd;
+}
+
+:root[data-theme="dark"] .combo-dropdown {
+  background: rgba(22, 34, 27, 0.96);
+  border-color: rgba(216, 209, 197, 0.28);
+}
+
+:root[data-theme="dark"] .combo-option:hover,
+:root[data-theme="dark"] .combo-option.active {
+  background: rgba(180, 146, 108, 0.22);
+  color: #faf7f2;
+}
+
+:root[data-theme="dark"] .combo-option strong {
+  color: #ebd0ad;
+}
+
+:root[data-theme="dark"] .cost-bar-fill {
+  background: linear-gradient(90deg, #5d8762 0%, #d2b28c 100%);
+}
+
+:root[data-theme="dark"] .stage-theme-4 {
+  background: linear-gradient(135deg, rgba(70, 105, 74, 0.34) 0%, rgba(22, 34, 27, 0.68) 65%);
+  border-color: rgba(125, 166, 129, 0.40);
+  color: #e2f0e3;
+}
+
+:root[data-theme="dark"] .stage-theme-1 {
+  background: linear-gradient(135deg, rgba(111, 134, 121, 0.30) 0%, rgba(22, 34, 27, 0.68) 65%);
+  border-color: rgba(216, 209, 197, 0.26);
+}
+
+/* Login Shell (Dark Mode) */
+:root[data-theme="dark"] .login-shell {
+  background-color: #16211b;
+  background-image: none;
+}
+
+:root[data-theme="dark"] .login-shell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 1;
+  background-image:
+    linear-gradient(135deg, rgba(20, 31, 24, 0.46) 0%, rgba(15, 24, 19, 0.60) 100%),
+    url("../icons/japandi-bg.jpg");
+  background-position: center center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+:root[data-theme="dark"] .login-center-brand h1 {
+  color: #faf7f2;
+  text-shadow: 0 2px 16px rgba(10, 18, 13, 0.55);
+}
+
+:root[data-theme="dark"] .login-center-sub {
+  color: #e3dcd0;
+  text-shadow: 0 1px 12px rgba(10, 18, 13, 0.6);
+}
+
+:root[data-theme="dark"] .login-card {
+  background: linear-gradient(155deg, rgba(26, 40, 31, 0.72) 0%, rgba(18, 28, 22, 0.68) 100%);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid rgba(216, 209, 197, 0.22);
+  box-shadow: 0 24px 60px rgba(8, 14, 10, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme="dark"] .login-role-tab {
+  background: rgba(18, 29, 22, 0.62);
+  border-color: rgba(216, 209, 197, 0.20);
+  color: #d8d1c5;
+}
+
+:root[data-theme="dark"] .login-role-tab.active {
+  background: linear-gradient(135deg, #5d8762 0%, #426346 100%);
+  border-color: #7da681;
+  color: #faf7f2;
+  box-shadow: 0 6px 18px rgba(10, 18, 13, 0.34);
+}
+
+:root[data-theme="dark"] .login-role-hint {
+  background: rgba(18, 29, 22, 0.54);
+  border-color: rgba(216, 209, 197, 0.16);
+}
+
+:root[data-theme="dark"] .toast {
+  background: rgba(28, 44, 33, 0.94);
+  border: 1px solid rgba(210, 178, 140, 0.44);
+  color: #faf7f2;
+}
+
+/* Sign-In Loader Overlay harmonized with Japandi palette */
+:root[data-theme="dark"] .bbi-signin-overlay {
+  background: radial-gradient(circle at 50% 44%, rgba(30, 46, 36, 0.88) 0%, rgba(16, 25, 20, 0.94) 72%);
+}
+
+:root[data-theme="dark"] .bbi-loader-card {
+  background: radial-gradient(circle at 30% 25%, #6f8679 0%, #46694a 54%, #223526 100%);
+  box-shadow:
+    0 18px 40px rgba(0, 0, 0, 0.46),
+    0 0 32px rgba(180, 146, 108, 0.20),
+    inset 0 1px 1px rgba(255, 255, 255, 0.36);
+}
+
+:root[data-theme="dark"] .bbi-inner-halo {
+  border-color: rgba(210, 178, 140, 0.36);
+}
+
+:root[data-theme="dark"] .bbi-spinner-arc {
+  filter: drop-shadow(0 0 8px rgba(180, 146, 108, 0.35));
+}
+
+:root[data-theme="dark"] .bbi-progress-bar {
+  background: linear-gradient(90deg, #46694a, #d2b28c);
+  box-shadow: 0 0 12px rgba(210, 178, 140, 0.42);
+}
+
+:root[data-theme="dark"] .bbi-status-label {
+  color: #faf7f2;
+}
+
+:root[data-theme="dark"] .bbi-status-sub {
+  color: #d8d1c5;
+}
+
+@media print {
+  .main-area::before,
+  .login-shell::before,
+  .bbi-signin-overlay {
+    display: none !important;
+  }
+}
