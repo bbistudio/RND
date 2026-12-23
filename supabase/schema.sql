@@ -471,6 +471,11 @@ create policy "Authenticated read tasks"
   on public.tasks for select to authenticated
   using (auth.role() = 'authenticated');
 
+drop policy if exists "Authenticated insert tasks" on public.tasks;
+create policy "Authenticated insert tasks"
+  on public.tasks for insert to authenticated
+  with check (auth.role() = 'authenticated');
+
 drop policy if exists "Authenticated manage tasks and bugs" on public.tasks;
 create policy "Authenticated manage tasks and bugs"
   on public.tasks for all to authenticated

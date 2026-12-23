@@ -1873,6 +1873,20 @@ function bindEvents() {
         state.route = 'dashboard';
         store.logAudit(session.user, 'LOGIN', 'auth', session.user.email, `Login berhasil (${ROLE_META[session.user.role]?.label || session.user.role}).`);
         await supaSync.smartInitialSync(store);
+        if (session.user.role !== 'admin') {
+          const loginTime = new Date().toLocaleString('id-ID', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+          recordNonAdminActivity(
+            null,
+            `Login Akun (${session.user.email})`,
+            `Berhasil login pada ${loginTime} melalui tab ${ROLE_META[session.user.role]?.label || session.user.role}.`
+          );
+        }
         if (session.user.role === 'admin') {
           state.userProfiles = await supaSync.listProfiles(store.db.supabaseConfig).catch(() => []);
         }
