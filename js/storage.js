@@ -32,7 +32,7 @@ export const DEFAULT_SUPABASE_CONFIG = {
 // Plaintext passwords are NEVER stored in frontend source code.
 // Authentication is enforced per-user via Supabase Auth (/auth/v1).
 export const DEFAULT_USERS = [
-  { id: 'u_admin', email: 'wahyudidubali@gmail.com', name: 'Wahyu (Admin / Owner)', role: 'admin' },
+  { id: 'u_admin', email: 'wahyudidubali@gmail.com', name: 'Wahyu (Admin)', role: 'admin' },
   { id: 'u_rnd', email: 'rnd@bbi.local', name: 'Tim R&D & Designer', role: 'rnd' },
   { id: 'u_costing', email: 'costing@bbi.local', name: 'Costing Specialist', role: 'costing' },
   { id: 'u_sales', email: 'sales@bbi.local', name: 'Sales & Produksi', role: 'sales_guest' },
@@ -40,7 +40,7 @@ export const DEFAULT_USERS = [
 
 export const ROLE_META = {
   admin: {
-    label: 'Admin / Owner',
+    label: 'Admin',
     badgeClass: 'badge-emerald',
     canSeePrices: true,
     canEditBom: true,
@@ -157,7 +157,7 @@ function createSeedDatabase() {
       notes: 'Sampel lulus uji beban 120kg. Siap produksi massal.',
       rateSnapshot: snapshotRates(settings),
       createdBy: 'Tim R&D & Designer',
-      approvedBy: 'Owner / Admin BBI',
+      approvedBy: 'Admin BBI',
       approvedAt: now,
       createdAt: now,
       updatedAt: now,
@@ -258,7 +258,7 @@ function createSeedDatabase() {
       status: 'waiting_owner_approval',
       refImageUrl: '',
       redesignImageUrl: '',
-      notes: 'Kaki menggunakan Teak Frame. Menunggu tanda tangan fisik Owner.',
+      notes: 'Kaki menggunakan Teak Frame. Menunggu tanda tangan persetujuan Admin.',
       rateSnapshot: snapshotRates(settings),
       createdBy: 'Tim R&D & Designer',
       approvedBy: null,
@@ -357,7 +357,7 @@ function createSeedDatabase() {
       id: 'task_1',
       projectId: 'proj_seed_2',
       title: 'Cetak Form Approval Ubud Rope Lounge',
-      description: 'Siapkan lembar pengajuan HPP untuk tanda tangan Owner hari ini.',
+      description: 'Siapkan lembar pengajuan HPP untuk persetujuan Admin hari ini.',
       priority: 'high',
       deadline: new Date(Date.now() + 86400000 * 2).toISOString().slice(0, 10),
       status: 'in_progress',

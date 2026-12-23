@@ -64,7 +64,7 @@ export async function downloadProductCardJpeg(project, showPrices = false) {
   const statusText = project.status === 'approved'
     ? 'APPROVED / LOCKED'
     : project.status === 'waiting_owner_approval'
-      ? 'MENUNGGU APPROVAL OWNER'
+      ? 'MENUNGGU APPROVAL'
       : 'IN PROGRESS R&D';
   const statusBg = project.status === 'approved' ? '#10b981' : project.status === 'waiting_owner_approval' ? '#f59e0b' : '#3b82f6';
   drawRoundedRect(ctx, 1080, 36, 276, 46, 23, statusBg, null);
@@ -300,7 +300,7 @@ export function buildPrintableHtml(project, docType, canSeePrices) {
             <div class="sig-line">Divisi Costing</div>
           </div>
           <div class="sig-box">
-            <div class="sig-title">Disetujui Oleh (Owner)</div>
+            <div class="sig-title">Disetujui Oleh (Admin)</div>
             <div class="sig-space"></div>
             <div class="sig-line">Tanda Tangan & Tanggal</div>
           </div>

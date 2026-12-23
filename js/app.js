@@ -248,15 +248,39 @@ function getPageMeta(route) {
 function enforceRouteAccess() {
   if (!state.currentUser) return;
   const role = state.currentUser.role;
-  if (role === 'sales_guest' && !['dashboard', 'project_detail', 'materials'].includes(state.route)) {
+  if (role === 'sales_guest' && !['dashboard', 'project_detail'].includes(state.route)) {
     state.route = 'dashboard';
   }
-  if (role === 'rnd' && ['costing', 'settings', 'audit'].includes(state.route)) {
+  if (role === 'rnd' && !['dashboard', 'projects', 'project_detail'].includes(state.route)) {
     state.route = 'dashboard';
   }
-  if (role === 'costing' && state.route === 'audit') {
+  if (role === 'costing' && !['dashboard', 'projects', 'project_detail', 'costing'].includes(state.route)) {
     state.route = 'dashboard';
   }
+}
+
+/**
+ * Records non-admin project creation and material changes into the Admin's
+ * "Tugas & Lapor Bug" feed (and audit log) so Admin sees every activity.
+ */
+function recordNonAdminActivity(proj, title, description) {
+  const user = state.currentUser;
+  if (!user || user.role === 'admin') return;
+  const roleLabel = ROLE_META[user.role]?.label || user.role;
+  store.db.tasks.unshift({
+    id: `task_act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    projectId: proj?.id || '',
+    title: `[Aktivitas ${roleLabel}] ${title}`,
+    description: `${description} (Oleh: ${user.name})`,
+    priority: 'medium',
+    deadline: new Date().toISOString().slice(0, 10),
+    status: 'open',
+    requestImageUrl: '',
+    redesignImageUrl: '',
+    createdBy: user.name,
+    createdAt: new Date().toISOString(),
+  });
+  store.logAudit(user, 'USER_ACTIVITY', 'project', proj?.sku || '', `${title} — ${description}`);
 }
 
 function render() {
@@ -554,23 +578,28 @@ async function applyComboSelection(type, idx, match) {
   if (type === 'pipe') {
     const item = proj.bom.frames[idx];
     if (!item || !match.item) return;
+    const prevName = item.code || item.description || '(kosong)';
     item.materialId = match.item.id;
     item.code = match.item.code;
     item.description = match.item.description;
     item.metalGroup = match.item.metalGroup;
     item.kgPerBatang = match.item.kgPerBatang;
+    recordNonAdminActivity(proj, `Ganti Pipa (${proj.sku})`, `Mengganti pipa dari "${prevName}" ke "${match.item.code} — ${match.item.description}".`);
   } else if (type === 'acc') {
     const item = proj.bom.accessories[idx];
     if (!item) return;
+    const prevName = item.code || item.description || '(kosong)';
     if (match.id === 'custom') {
       item.materialId = 'custom';
       item.code = 'CUSTOM';
+      recordNonAdminActivity(proj, `Ganti Aksesoris (${proj.sku})`, `Mengganti aksesoris dari "${prevName}" ke CUSTOM.`);
     } else if (match.item) {
       item.materialId = match.item.id;
       item.code = match.item.code;
       item.description = match.item.description;
       item.unit = match.item.unit;
       item.unitPrice = match.item.price;
+      recordNonAdminActivity(proj, `Ganti Aksesoris (${proj.sku})`, `Mengganti aksesoris dari "${prevName}" ke "${match.item.code} — ${match.item.description}".`);
     }
   }
   proj.updatedAt = new Date().toISOString();
@@ -687,11 +716,13 @@ function applyFieldToProject(proj, el) {
     if (item) {
       if (field === 'materialId') {
         const master = store.materials.weaving.find((w) => w.id === el.value);
+        const prevName = item.name || '(kosong)';
         item.materialId = el.value;
         if (master) {
           item.category = master.category;
           item.name = master.name;
           item.unitPrice = master.price;
+          recordNonAdminActivity(proj, `Ganti Material Anyaman (${proj.sku})`, `Mengganti anyaman dari "${prevName}" ke "${master.name}".`);
         }
       } else {
         item[field] = Number(el.value) || 0;
@@ -1078,8 +1109,8 @@ function bindEvents() {
         proj.rndStage = 4;
         proj.status = 'waiting_owner_approval';
         render();
-        await saveProjectAndSyncNow(proj, 'SUBMIT_APPROVAL', 'Diajukan ke Finalisasi HPP (Approval Owner).', { background: true });
-        showToast('Proyek diajukan ke Finalisasi HPP (Menunggu Approval Owner).', 'success');
+        await saveProjectAndSyncNow(proj, 'SUBMIT_APPROVAL', 'Diajukan ke Finalisasi HPP (Menunggu Approval).', { background: true });
+        showToast('Proyek diajukan ke Finalisasi HPP (Menunggu Approval).', 'success');
       }
       return;
     }
@@ -1093,7 +1124,7 @@ function bindEvents() {
         proj.approvedBy = state.currentUser.name;
         proj.approvedAt = new Date().toISOString();
         render();
-        await saveProjectAndSyncNow(proj, 'APPROVE_PROJECT', 'Owner menyetujui & Admin mengunci status Approved.');
+        await saveProjectAndSyncNow(proj, 'APPROVE_PROJECT', 'Admin menyetujui & mengunci status Approved.');
         showToast(`Proyek ${proj.sku} resmi Approved & terkunci untuk Produksi/Sales!`, 'success');
       }
       return;
@@ -1225,7 +1256,8 @@ function bindEvents() {
       const group = btn.dataset.group;
       const idx = Number(btn.dataset.idx);
       if (Array.isArray(proj.bom[group])) {
-        proj.bom[group].splice(idx, 1);
+        const [removed] = proj.bom[group].splice(idx, 1);
+        recordNonAdminActivity(proj, `Hapus Item BOM (${proj.sku})`, `Menghapus "${removed?.code || removed?.name || removed?.description || removed?.teakType || group}" dari ${group}.`);
         proj.updatedAt = new Date().toISOString();
         await store.saveDb();
         render();
@@ -1487,11 +1519,13 @@ function bindEvents() {
       const field = el.dataset.field;
       if (field === 'materialId') {
         const master = store.materials.weaving.find((w) => w.id === el.value);
+        const prevName = item.name || '(kosong)';
         item.materialId = el.value;
         if (master) {
           item.category = master.category;
           item.name = master.name;
           item.unitPrice = master.price;
+          recordNonAdminActivity(proj, `Ganti Material Anyaman (${proj.sku})`, `Mengganti anyaman dari "${prevName}" ke "${master.name}".`);
         }
       } else {
         item[field] = Number(el.value) || 0;
@@ -1919,6 +1953,7 @@ function bindEvents() {
 
       store.db.projects.unshift(newProj);
       store.logAudit(state.currentUser, 'CREATE_PROJECT', 'project', newProj.sku, `Membuat kartu proyek ${newProj.productName}`);
+      recordNonAdminActivity(newProj, `Proyek Baru: ${newProj.sku}`, `Membuat proyek baru "${newProj.productName}" (${newProj.category}, ${newProj.dimL}×${newProj.dimW}×${newProj.dimH} cm).`);
       await store.saveDb();
       closeModal();
       // Auto-open BOM Builder per PRD Section 3B!

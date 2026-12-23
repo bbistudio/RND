@@ -47,12 +47,12 @@ const ICONS = {
 
 export function statusBadge(status) {
   if (status === 'approved') return `<span class="badge badge-emerald">${ICONS.check} Approved / Terkunci</span>`;
-  if (status === 'waiting_owner_approval') return `<span class="badge badge-amber">${ICONS.clock} Menunggu Approval Owner</span>`;
+  if (status === 'waiting_owner_approval') return `<span class="badge badge-amber">${ICONS.clock} Menunggu Approval</span>`;
   return `<span class="badge badge-blue">${ICONS.edit} In Progress R&amp;D</span>`;
 }
 
 const LOGIN_ROLE_TABS = [
-  { id: 'admin', label: 'Admin / Owner', desc: 'Akses penuh, Master Tarif, Approval & Audit Log' },
+  { id: 'admin', label: 'Admin', desc: 'Akses penuh, Master Tarif, Approval & Audit Log' },
   { id: 'costing', label: 'Costing', desc: 'Kalkulasi HPP, BOM & Finalisasi Harga' },
   { id: 'rnd', label: 'Tim R&D', desc: 'Spesifikasi teknis & BOM (tanpa harga HPP)' },
   { id: 'sales_guest', label: 'Sales / Produksi', desc: 'Kartu Approved read-only (tanpa harga HPP)' },
@@ -125,9 +125,9 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
     { id: 'dashboard', label: 'Dashboard', icon: ICONS.dashboard, show: true, count: approvedCount },
     { id: 'projects', label: 'Proyek R&D & BOM', icon: ICONS.projects, show: user.role !== 'sales_guest', count: pendingCount },
     { id: 'costing', label: 'Kalkulasi Costing', icon: ICONS.costing, show: user.role === 'admin' || user.role === 'costing' },
-    { id: 'materials', label: 'Master Material (CSV)', icon: ICONS.materials, show: true },
-    { id: 'tasks', label: 'Tugas & Lapor Bug', icon: ICONS.tasks, show: user.role !== 'sales_guest', count: openTasks },
-    { id: 'settings', label: 'Master Tarif & DB', icon: ICONS.settings, show: user.role === 'admin' || user.role === 'costing' },
+    { id: 'materials', label: 'Master Material (CSV)', icon: ICONS.materials, show: user.role === 'admin' },
+    { id: 'tasks', label: 'Tugas & Lapor Bug', icon: ICONS.tasks, show: user.role === 'admin', count: openTasks },
+    { id: 'settings', label: 'Master Tarif & DB', icon: ICONS.settings, show: user.role === 'admin' },
     { id: 'audit', label: 'Audit Log', icon: ICONS.audit, show: user.role === 'admin' },
   ].filter((n) => n.show);
 
@@ -148,26 +148,31 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
           <div class="nav-section-label">Menu Utama</div>
           ${navItems.map((n) => `
             <button type="button" class="nav-btn ${state.route === n.id ? 'active' : ''}" data-action="nav" data-route="${n.id}">
-              ${n.icon}
-              <span>${n.label}</span>
+              <span class="nav-btn-icon">${n.icon}</span>
+              <span class="nav-btn-label">${n.label}</span>
               ${n.count !== undefined ? `<span class="nav-count">${n.count}</span>` : ''}
             </button>
           `).join('')}
 
-          <div class="nav-section-label" style="margin-top: 12px;">Dataset Terpisah</div>
-          <div style="padding: 6px 12px; font-size: 11.5px; color: #849a91; display: grid; gap: 4px;">
-            <div>&bull; Aksesoris: <strong style="color:#fff;">${store.materials.accessories.length}</strong> item</div>
-            <div>&bull; Pipa Alu/Iron/SS: <strong style="color:#fff;">${store.materials.pipes.length}</strong> item</div>
-            <div>&bull; Synthetic/Rope: <strong style="color:#fff;">${store.materials.weaving.length}</strong> item</div>
-          </div>
+          ${user.role === 'admin' ? `
+            <div class="nav-section-label" style="margin-top: 14px;">Dataset Terpisah</div>
+            <div class="sidebar-dataset-card">
+              <div class="sidebar-dataset-row"><span>Aksesoris</span><strong>${store.materials.accessories.length}</strong></div>
+              <div class="sidebar-dataset-row"><span>Pipa Alu/Iron/SS</span><strong>${store.materials.pipes.length}</strong></div>
+              <div class="sidebar-dataset-row"><span>Synthetic/Rope</span><strong>${store.materials.weaving.length}</strong></div>
+            </div>
+          ` : ''}
         </nav>
         <div class="sidebar-footer">
+          <button type="button" class="sidebar-theme-btn" data-action="toggle-theme" title="Ganti Tema Gelap / Terang">
+            ${state.theme === 'light' ? `${ICONS.moon} <span>Mode Gelap</span>` : `${ICONS.sun} <span>Mode Terang</span>`}
+          </button>
           <div class="user-pill">
-            <div>
+            <div style="min-width:0;">
               <div class="user-name">${esc(user.name)}</div>
               <div class="user-role">${esc(roleMeta.label)}</div>
             </div>
-            <button type="button" class="btn btn-sm" style="background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.16);color:#fff;" data-action="logout" title="Keluar">
+            <button type="button" class="btn btn-sm sidebar-logout-btn" data-action="logout" title="Keluar">
               ${ICONS.logout}
             </button>
           </div>
@@ -190,9 +195,6 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
                 <span>&bull; Master Tarif</span>
               </span>
             ` : ''}
-            <button type="button" class="theme-toggle-btn" data-action="toggle-theme" title="Ganti Tema Gelap / Terang">
-              ${state.theme === 'light' ? `${ICONS.moon} <span>Dark</span>` : `${ICONS.sun} <span>Light</span>`}
-            </button>
             ${state.canInstallApp ? `
               <button type="button" class="btn btn-sm btn-emerald" data-action="install-pwa">${ICONS.download} Install App</button>
             ` : ''}
@@ -245,7 +247,7 @@ export function renderDashboard(state, store) {
     ? `
       <div class="kpi-grid">
         ${kpiTile('Kartu Approved (Produksi)', approvedProjects.length, 'Snapshot HPP terkunci untuk Sales &amp; Produksi', ICONS.tasks)}
-        ${kpiTile('Menunggu Approval Owner', waitingApproval.length, 'Siap cetak form pengajuan HPP', ICONS.audit)}
+        ${kpiTile('Menunggu Approval', waitingApproval.length, 'Siap cetak form pengajuan HPP', ICONS.audit)}
         ${kpiTile('Proyek R&amp;D Pending', pendingProjects.length, 'Dalam proses workshop &amp; costing', ICONS.projects)}
         ${kpiTile('Rata-rata HPP Approved', formatUSD(avgHppUsd), 'Berdasarkan kurs snapshot masing-masing kartu', ICONS.costing)}
       </div>
@@ -355,7 +357,7 @@ export function renderDashboard(state, store) {
             <button type="button" class="btn btn-sm" data-action="export-jpeg" data-id="${esc(p.id)}" title="Download Kartu Produk .jpeg">${ICONS.download} JPEG</button>
             <button type="button" class="btn btn-sm" data-action="print-workshop" data-id="${esc(p.id)}" title="Cetak Spec Workshop">${ICONS.printer} Workshop</button>
             ${roleMeta.canSeePrices ? `
-              <button type="button" class="btn btn-sm" data-action="print-approval" data-id="${esc(p.id)}" title="Cetak Form Approval Owner">${ICONS.printer} Approval</button>
+              <button type="button" class="btn btn-sm" data-action="print-approval" data-id="${esc(p.id)}" title="Cetak Form Approval">${ICONS.printer} Approval</button>
             ` : ''}
           </div>
         </div>
@@ -382,7 +384,7 @@ export function renderDashboard(state, store) {
               <span class="bento-lane-dot"></span>
               <h3 class="card-title">Kartu Selesai / Approved (Single Source of Truth)</h3>
             </div>
-            <p class="card-subtitle">Data terkunci hasil persetujuan Owner untuk acuan Tim Sales &amp; Produksi.</p>
+            <p class="card-subtitle">Data terkunci hasil persetujuan Admin untuk acuan Tim Sales &amp; Produksi.</p>
           </div>
           <span class="badge badge-emerald num">${approvedProjects.length} Approved</span>
         </div>
@@ -590,7 +592,7 @@ export function renderProjectDetail(state, store) {
           ` : ''}
 
           ${activeStage === 4 && canEdit && !roleMeta.canApprove ? `
-            <span class="badge badge-amber">Menunggu Approval &amp; Kunci oleh Admin / Owner</span>
+            <span class="badge badge-amber">Menunggu Approval &amp; Kunci oleh Admin</span>
           ` : ''}
 
           ${canAdvanceStage ? `
@@ -747,10 +749,7 @@ export function renderProjectDetail(state, store) {
           <strong>Rangka Pipa (Alu / Iron / SS + Tyrus)</strong>
           <div style="font-size:12px;color:var(--muted);">Standar 1 Batang = ${STANDARD_PIPE_LENGTH_CM} cm &bull; Total: <strong>${formatNum(calc.quantities.totalPipeBatang, 2)} Btg</strong> (${formatNum(calc.quantities.totalPipeNetKg, 2)} kg bersih / ${formatNum(calc.quantities.totalPipeGrossKg, 2)} kg kotor)</div>
         </div>
-        <div style="display:flex;align-items:center;gap:10px;">
-          ${roleMeta.canSeePrices ? `<span class="badge badge-emerald num">${formatIDR(calc.components[1].total)}</span>` : ''}
-          ${canEdit ? `<button type="button" class="btn btn-sm btn-primary" data-action="add-bom-frame" data-id="${esc(project.id)}">+ Tambah Pipa</button>` : ''}
-        </div>
+        ${roleMeta.canSeePrices ? `<div class="bom-total-amount num">${formatIDR(calc.components[1].total)}</div>` : ''}
       </div>
       <div class="bom-section-body">
         <div class="frame-meta-bar">
@@ -848,6 +847,7 @@ export function renderProjectDetail(state, store) {
             </tbody>
           </table>
         </div>
+        ${canEdit ? `<div class="bom-section-foot"><button type="button" class="btn btn-sm btn-primary" data-action="add-bom-frame" data-id="${esc(project.id)}">+ Tambah Pipa</button></div>` : ''}
       </div>
     </div>
 
@@ -858,10 +858,7 @@ export function renderProjectDetail(state, store) {
           <strong>Material Anyaman (DATA SYNTETIC - ROPE profil.csv)</strong>
           <div style="font-size:12px;color:var(--muted);">Kebutuhan kg, luas (m²), lapis &amp; susut (%)</div>
         </div>
-        <div style="display:flex;align-items:center;gap:10px;">
-          ${roleMeta.canSeePrices ? `<span class="badge badge-emerald num">${formatIDR(calc.components[2].total)}</span>` : ''}
-          ${canEdit ? `<button type="button" class="btn btn-sm btn-primary" data-action="add-bom-weaving-mat" data-id="${esc(project.id)}">+ Tambah Anyaman</button>` : ''}
-        </div>
+        ${roleMeta.canSeePrices ? `<div class="bom-total-amount num">${formatIDR(calc.components[2].total)}</div>` : ''}
       </div>
       <div class="bom-section-body">
         <div class="table-wrap">
@@ -906,6 +903,7 @@ export function renderProjectDetail(state, store) {
             </tbody>
           </table>
         </div>
+        ${canEdit ? `<div class="bom-section-foot"><button type="button" class="btn btn-sm btn-primary" data-action="add-bom-weaving-mat" data-id="${esc(project.id)}">+ Tambah Anyaman</button></div>` : ''}
       </div>
     </div>
 
@@ -916,10 +914,7 @@ export function renderProjectDetail(state, store) {
           <strong>Motif &amp; Ongkos Anyam</strong>
           <div style="font-size:12px;color:var(--muted);">Pilihan motif &amp; jenis anyaman (tarif manual diisi Costing/Admin)</div>
         </div>
-        <div style="display:flex;align-items:center;gap:10px;">
-          ${roleMeta.canSeePrices ? `<span class="badge badge-emerald num">${formatIDR(calc.components[3].total)}</span>` : ''}
-          ${canEdit ? `<button type="button" class="btn btn-sm btn-primary" data-action="add-bom-weaving-labor" data-id="${esc(project.id)}">+ Tambah Motif</button>` : ''}
-        </div>
+        ${roleMeta.canSeePrices ? `<div class="bom-total-amount num">${formatIDR(calc.components[3].total)}</div>` : ''}
       </div>
       <div class="bom-section-body">
         <div class="table-wrap">
@@ -959,6 +954,7 @@ export function renderProjectDetail(state, store) {
             </tbody>
           </table>
         </div>
+        ${canEdit ? `<div class="bom-section-foot"><button type="button" class="btn btn-sm btn-primary" data-action="add-bom-weaving-labor" data-id="${esc(project.id)}">+ Tambah Motif</button></div>` : ''}
       </div>
     </div>
 
@@ -969,10 +965,7 @@ export function renderProjectDetail(state, store) {
           <strong>Aksesoris &amp; Hardware (DATA aksesories.csv)</strong>
           <div style="font-size:12px;color:var(--muted);">Pilih dari master (${store.materials.accessories.length} item) atau input custom</div>
         </div>
-        <div style="display:flex;align-items:center;gap:10px;">
-          ${roleMeta.canSeePrices ? `<span class="badge badge-emerald num">${formatIDR(calc.components[4].total)}</span>` : ''}
-          ${canEdit ? `<button type="button" class="btn btn-sm btn-primary" data-action="add-bom-acc" data-id="${esc(project.id)}">+ Tambah Aksesoris</button>` : ''}
-        </div>
+        ${roleMeta.canSeePrices ? `<div class="bom-total-amount num">${formatIDR(calc.components[4].total)}</div>` : ''}
       </div>
       <div class="bom-section-body">
         <div class="table-wrap">
@@ -1021,6 +1014,7 @@ export function renderProjectDetail(state, store) {
             </tbody>
           </table>
         </div>
+        ${canEdit ? `<div class="bom-section-foot"><button type="button" class="btn btn-sm btn-primary" data-action="add-bom-acc" data-id="${esc(project.id)}">+ Tambah Aksesoris</button></div>` : ''}
       </div>
     </div>
 
@@ -1029,7 +1023,7 @@ export function renderProjectDetail(state, store) {
       <div class="bom-section" style="margin-bottom:0;">
         <div class="bom-section-head">
           <strong>Powder Coating</strong>
-          ${roleMeta.canSeePrices ? `<span class="badge badge-emerald num">${formatIDR(calc.components[5].total)}</span>` : ''}
+          ${roleMeta.canSeePrices ? `<div class="bom-total-amount num">${formatIDR(calc.components[5].total)}</div>` : ''}
         </div>
         <div class="bom-section-body">
           <div class="field" style="margin-bottom:10px;">
@@ -1057,7 +1051,7 @@ export function renderProjectDetail(state, store) {
       <div class="bom-section" style="margin-bottom:0;">
         <div class="bom-section-head">
           <strong>Packing (Selectable Tier)</strong>
-          ${roleMeta.canSeePrices ? `<span class="badge badge-emerald num">${formatIDR(calc.components[7].total)}</span>` : ''}
+          ${roleMeta.canSeePrices ? `<div class="bom-total-amount num">${formatIDR(calc.components[7].total)}</div>` : ''}
         </div>
         <div class="bom-section-body">
           <div class="field">
@@ -1082,10 +1076,7 @@ export function renderProjectDetail(state, store) {
           <strong>Wooden / Teak Wood</strong>
           <div style="font-size:12px;color:var(--muted);">Teak Frame, Top Teak, Komponen Teak + Pembanding Produk Sejenis</div>
         </div>
-        <div style="display:flex;align-items:center;gap:10px;">
-          ${roleMeta.canSeePrices ? `<span class="badge badge-emerald num">${formatIDR(calc.components[6].total)}</span>` : ''}
-          ${canEdit ? `<button type="button" class="btn btn-sm btn-primary" data-action="add-bom-teak" data-id="${esc(project.id)}">+ Tambah Komponen Kayu</button>` : ''}
-        </div>
+        ${roleMeta.canSeePrices ? `<div class="bom-total-amount num">${formatIDR(calc.components[6].total)}</div>` : ''}
       </div>
       <div class="bom-section-body">
         <div class="table-wrap" style="margin-bottom:14px;">
@@ -1121,6 +1112,7 @@ export function renderProjectDetail(state, store) {
             </tbody>
           </table>
         </div>
+        ${canEdit ? `<div class="bom-section-foot"><button type="button" class="btn btn-sm btn-primary" data-action="add-bom-teak" data-id="${esc(project.id)}">+ Tambah Komponen Kayu</button></div>` : ''}
 
         <div style="background:var(--surface-soft);border:1px solid var(--line);border-radius:10px;padding:12px 14px;">
           <strong style="font-size:12.5px;">Pembanding Produk Kayu/Teak Sejenis di Database:</strong>
@@ -1281,8 +1273,8 @@ export function renderProjectDetail(state, store) {
           <div class="card">
             <div class="card-header">
               <div>
-                <h3 class="card-title">Finalisasi Kurs &amp; Pengajuan Owner</h3>
-                <p class="card-subtitle">Atur kurs final lalu cetak form tanda tangan fisik Owner.</p>
+                <h3 class="card-title">Finalisasi Kurs &amp; Pengajuan</h3>
+                <p class="card-subtitle">Atur kurs final lalu cetak form tanda tangan persetujuan.</p>
               </div>
               ${statusBadge(project.status)}
             </div>
@@ -1300,7 +1292,7 @@ export function renderProjectDetail(state, store) {
             </div>
 
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn" data-action="print-approval" data-id="${esc(project.id)}">${ICONS.printer} Cetak Form Approval Owner</button>
+              <button type="button" class="btn" data-action="print-approval" data-id="${esc(project.id)}">${ICONS.printer} Cetak Form Approval</button>
               ${!isLocked && roleMeta.canApprove ? `
                 <button type="button" class="btn btn-emerald" data-action="approve-project" data-id="${esc(project.id)}">${ICONS.check} Approve &amp; Kunci Proyek</button>
               ` : ''}
@@ -1318,7 +1310,7 @@ export function renderProjectDetail(state, store) {
             <h3 class="card-title">Ringkasan Finalisasi &amp; Serah Terima Produksi — ${esc(project.sku)}</h3>
             <p class="card-subtitle">
               ${isLocked
-                ? `Resmi disetujui oleh <strong>${esc(project.approvedBy || 'Owner / Admin')}</strong>${project.approvedAt ? ` pada ${new Date(project.approvedAt).toLocaleString('id-ID')}` : ''}.`
+                ? `Resmi disetujui oleh <strong>${esc(project.approvedBy || 'Admin')}</strong>${project.approvedAt ? ` pada ${new Date(project.approvedAt).toLocaleString('id-ID')}` : ''}.`
                 : 'Dossier spesifikasi teknis 7 komponen siap cetak, ekspor JPEG, dan persetujuan produksi.'}
             </p>
           </div>
@@ -1399,7 +1391,7 @@ export function renderProjectDetail(state, store) {
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" class="btn btn-primary" data-action="export-jpeg" data-id="${esc(project.id)}">${ICONS.download} Download Kartu (.JPEG)</button>
           <button type="button" class="btn" data-action="print-workshop" data-id="${esc(project.id)}">${ICONS.printer} Cetak Spec Workshop (.PDF)</button>
-          ${roleMeta.canSeePrices ? `<button type="button" class="btn" data-action="print-approval" data-id="${esc(project.id)}">${ICONS.printer} Cetak Form Approval Owner</button>` : ''}
+          ${roleMeta.canSeePrices ? `<button type="button" class="btn" data-action="print-approval" data-id="${esc(project.id)}">${ICONS.printer} Cetak Form Approval</button>` : ''}
         </div>
       </div>
     `;
@@ -1502,7 +1494,7 @@ export function renderCostingModule(state, store) {
             ${projects.map((p) => `<option value="${esc(p.id)}" ${p.id === project.id ? 'selected' : ''}>${esc(p.sku)} — ${esc(p.productName)} (${p.status})</option>`).join('')}
           </select>
           <button type="button" class="btn" data-action="open-project" data-id="${esc(project.id)}">Edit BOM</button>
-          <button type="button" class="btn btn-primary" data-action="print-approval" data-id="${esc(project.id)}">Cetak Form Approval Owner</button>
+          <button type="button" class="btn btn-primary" data-action="print-approval" data-id="${esc(project.id)}">Cetak Form Approval</button>
         </div>
       </div>
 
@@ -1994,7 +1986,7 @@ export function renderMasterSettings(state, store) {
                   <td>${esc(u.email)}</td>
                   <td>
                     <select class="select" style="width:auto;min-width:190px;" data-user-role-select="${esc(u.id)}">
-                      <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin / Owner</option>
+                      <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
                       <option value="costing" ${u.role === 'costing' ? 'selected' : ''}>Costing</option>
                       <option value="rnd" ${u.role === 'rnd' ? 'selected' : ''}>Tim R&amp;D &amp; Designer</option>
                       <option value="sales_guest" ${u.role === 'sales_guest' ? 'selected' : ''}>Sales / Produksi (Tanpa HPP)</option>

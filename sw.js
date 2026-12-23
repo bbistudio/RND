@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bbi-cost-studio-v12';
+const CACHE_NAME = 'bbi-cost-studio-v13';
 const APP_SHELL = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const APP_SHELL = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/bbi-logo.jpg',
+  './icons/bbi.ico',
 ];
 
 self.addEventListener('install', (event) => {
