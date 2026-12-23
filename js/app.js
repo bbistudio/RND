@@ -203,6 +203,28 @@ function showToast(message, type = 'info') {
   }, 3400);
 }
 
+function setBBIStatus(statusText, subText) {
+  const s = document.getElementById('bbi-loader-status');
+  const sub = document.getElementById('bbi-loader-sub');
+  if (s && statusText !== undefined) s.textContent = statusText;
+  if (sub && subText !== undefined) sub.textContent = subText;
+}
+
+function showBBILoader(statusText = 'Sedang masuk...', subText = 'Memverifikasi akun BBI Anda') {
+  const el = document.getElementById('bbi-signin-loader');
+  if (!el) return;
+  setBBIStatus(statusText, subText);
+  el.setAttribute('aria-hidden', 'false');
+  el.classList.add('is-visible');
+}
+
+function hideBBILoader() {
+  const el = document.getElementById('bbi-signin-loader');
+  if (!el) return;
+  el.classList.remove('is-visible');
+  el.setAttribute('aria-hidden', 'true');
+}
+
 function closeModal() {
   document.getElementById('modal-root').innerHTML = '';
 }
@@ -1799,8 +1821,12 @@ function bindEvents() {
         showToast('Konfigurasi Supabase belum diisi.', 'error');
         return;
       }
+      const submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
+      showBBILoader('Sedang masuk...', 'Memverifikasi akun BBI Anda');
       try {
         const session = await supaSync.signIn(store.db.supabaseConfig, email, password);
+        setBBIStatus('Menyinkronkan data...', 'Memuat proyek & master material');
         state.currentUser = session.user;
         state.adminUnlocked = session.user.role === 'admin';
         state.route = 'dashboard';
@@ -1811,8 +1837,13 @@ function bindEvents() {
         }
         startRealtimeSync();
         render();
+        setBBIStatus('Berhasil masuk!', `Selamat datang, ${session.user.name}`);
+        await new Promise((r) => setTimeout(r, 420));
+        hideBBILoader();
         showToast(`Selamat datang, ${session.user.name} (${ROLE_META[session.user.role]?.label || session.user.role}).`, 'success');
       } catch (err) {
+        hideBBILoader();
+        if (submitBtn) submitBtn.disabled = false;
         showToast(`Login gagal: ${err.message}`, 'error');
       }
       return;

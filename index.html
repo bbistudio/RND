@@ -35,6 +35,39 @@
   <!-- Modal Root -->
   <div id="modal-root"></div>
 
+  <!-- BBI Sign-In Loading Overlay -->
+  <div id="bbi-signin-loader" class="bbi-signin-overlay" role="status" aria-live="polite" aria-hidden="true">
+    <div class="bbi-logo-stage">
+      <div class="bbi-ring-track"></div>
+      <div class="bbi-inner-halo"></div>
+
+      <svg class="bbi-spinner-svg" viewBox="0 0 156 156" aria-hidden="true">
+        <defs>
+          <linearGradient id="bbiLoaderGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#193940" />
+            <stop offset="52%" stop-color="#7ABF5A" />
+            <stop offset="100%" stop-color="#9BF272" />
+          </linearGradient>
+        </defs>
+        <circle class="bbi-spinner-arc" cx="78" cy="78" r="70" />
+      </svg>
+
+      <div class="bbi-loader-card">
+        <span class="bbi-loader-title">BBI</span>
+        <span class="bbi-loader-subtitle">Balebali Int.</span>
+      </div>
+    </div>
+
+    <div class="bbi-status-wrap">
+      <div class="bbi-status-label" id="bbi-loader-status">Sedang masuk...</div>
+      <div class="bbi-status-sub" id="bbi-loader-sub">Memverifikasi akun BBI Anda</div>
+    </div>
+
+    <div class="bbi-progress-track">
+      <div class="bbi-progress-bar"></div>
+    </div>
+  </div>
+
   <!-- Toast Root -->
   <div id="toast-root" class="toast-root" aria-live="polite"></div>
 
