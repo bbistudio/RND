@@ -1741,9 +1741,9 @@ export function renderMaterialsManager(state, store) {
 // ---------------------------------------------------------------------------
 export function renderTasksAndBugs(state, store) {
   const roleMeta = getEffectiveRoleMeta(state.currentUser);
-  const tasks = store.db.tasks;
-  const bugs = store.db.bugReports;
-  const projects = store.db.projects;
+  const tasks = Array.isArray(store.db.tasks) ? store.db.tasks.filter(Boolean) : [];
+  const bugs = Array.isArray(store.db.bugReports) ? store.db.bugReports.filter(Boolean) : [];
+  const projects = Array.isArray(store.db.projects) ? store.db.projects : [];
 
   return `
     <div class="grid-2">

@@ -526,7 +526,7 @@ export class SupabaseSync {
 
   async pushSingleTask(cfg, t) {
     if (!t || !this.isReady(cfg)) return false;
-    await this.upsertRows(cfg, 'tasks', [{
+    const row = {
       id: t.id,
       project_id: t.projectId || null,
       title: t.title,
@@ -538,7 +538,17 @@ export class SupabaseSync {
       redesign_image_url: t.redesignImageUrl || '',
       created_by_name: t.createdBy || null,
       created_at: t.createdAt || new Date().toISOString(),
-    }], 'id');
+    };
+    try {
+      await this.upsertRows(cfg, 'tasks', [row], 'id');
+    } catch (err) {
+      // Fallback if DB still enforces tasks_project_id_fkey for an unsynced project
+      if (row.project_id && /foreign key|23503/i.test(String(err?.message || ''))) {
+        await this.upsertRows(cfg, 'tasks', [{ ...row, project_id: null }], 'id');
+      } else {
+        throw err;
+      }
+    }
     this.sendRealtimePing?.('tasks');
     return true;
   }
@@ -755,9 +765,9 @@ export class SupabaseSync {
       this.request(cfg, '/rest/v1/materials_pipes?select=*').catch(() => []),
       this.request(cfg, weavPath).catch(() => []),
       this.request(cfg, '/rest/v1/projects?select=*&order=updated_at.desc'),
-      this.request(cfg, '/rest/v1/tasks?select=*&order=created_at.desc').catch(() => []),
-      this.request(cfg, '/rest/v1/bug_reports?select=*&order=created_at.desc').catch(() => []),
-      canReadAudit ? this.request(cfg, '/rest/v1/audit_logs?select=*&order=created_at.desc&limit=300').catch(() => []) : Promise.resolve([]),
+      this.request(cfg, '/rest/v1/tasks?select=*&order=created_at.desc').catch(() => null),
+      this.request(cfg, '/rest/v1/bug_reports?select=*&order=created_at.desc').catch(() => null),
+      canReadAudit ? this.request(cfg, '/rest/v1/audit_logs?select=*&order=created_at.desc&limit=300').catch(() => null) : Promise.resolve(null),
     ]);
 
     if (canReadPrices && Array.isArray(msRows) && msRows[0]) {
@@ -853,10 +863,10 @@ export class SupabaseSync {
     }
 
     if (Array.isArray(taskRows)) {
-      store.db.tasks = taskRows.map((t) => ({
+      const remoteTasks = taskRows.map((t) => ({
         id: t.id,
         projectId: t.project_id || '',
-        title: t.title,
+        title: t.title || '(Tanpa Judul)',
         description: t.description || '',
         priority: t.priority || 'medium',
         deadline: t.deadline || '',
@@ -864,21 +874,45 @@ export class SupabaseSync {
         requestImageUrl: t.request_image_url || '',
         redesignImageUrl: t.redesign_image_url || '',
         createdBy: t.created_by_name || 'User',
-        createdAt: t.created_at,
+        createdAt: t.created_at || new Date().toISOString(),
       }));
+      const mergedMap = new Map();
+      // Start with existing local tasks so unsynced/recent activity tasks never vanish
+      if (Array.isArray(store.db.tasks)) {
+        for (const lt of store.db.tasks) {
+          if (lt && lt.id) mergedMap.set(lt.id, lt);
+        }
+      }
+      // Remote rows override matching IDs with authoritative DB state
+      for (const rt of remoteTasks) {
+        if (rt && rt.id) mergedMap.set(rt.id, rt);
+      }
+      store.db.tasks = Array.from(mergedMap.values())
+        .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
     }
 
     if (Array.isArray(bugRows)) {
-      store.db.bugReports = bugRows.map((b) => ({
+      const remoteBugs = bugRows.map((b) => ({
         id: b.id,
-        title: b.title,
-        module: b.module,
+        title: b.title || '(Tanpa Judul)',
+        module: b.module || '',
         severity: b.severity || 'medium',
-        description: b.description,
+        description: b.description || '',
         status: b.status || 'open',
         reportedBy: b.reported_by_name || 'User',
-        createdAt: b.created_at,
+        createdAt: b.created_at || new Date().toISOString(),
       }));
+      const bugMap = new Map();
+      if (Array.isArray(store.db.bugReports)) {
+        for (const lb of store.db.bugReports) {
+          if (lb && lb.id) bugMap.set(lb.id, lb);
+        }
+      }
+      for (const rb of remoteBugs) {
+        if (rb && rb.id) bugMap.set(rb.id, rb);
+      }
+      store.db.bugReports = Array.from(bugMap.values())
+        .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
     }
 
     if (canReadAudit && Array.isArray(auditRows)) {
