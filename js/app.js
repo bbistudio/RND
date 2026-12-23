@@ -926,9 +926,17 @@ function bindEvents() {
         await store.saveDb({ skipSync: true }).catch(() => {});
       }
       await supaSync.signOut(store.db.supabaseConfig);
+      supaSync.disconnectRealtime();
+      if (fallbackPollTimer) {
+        clearInterval(fallbackPollTimer);
+        fallbackPollTimer = null;
+      }
+      state.supaRealtimeConnected = false;
       state.currentUser = null;
       state.adminUnlocked = false;
       state.userProfiles = [];
+      state.activeProjectId = null;
+      state.projectViewStage = null;
       localStorage.removeItem(SESSION_KEY);
       render();
       showToast('Anda telah keluar.', 'info');
@@ -1391,6 +1399,11 @@ function bindEvents() {
       if (t) {
         t.status = t.status === 'done' ? 'in_progress' : 'done';
         await store.saveDb();
+        if (supaSync.isReady(store.db?.supabaseConfig)) {
+          supaSync.pushSingleTask(store.db.supabaseConfig, t).catch((err) => {
+            console.warn('Gagal update status tugas ke Supabase:', err.message);
+          });
+        }
         render();
       }
       return;
@@ -2131,7 +2144,7 @@ function bindEvents() {
       const fd = new FormData(form);
       const reqFile = form.requestFile?.files?.[0];
       const redFile = form.redesignFile?.files?.[0];
-      store.db.tasks.unshift({
+      const newTask = {
         id: `task_${Date.now()}`,
         projectId: String(fd.get('projectId') || ''),
         title: String(fd.get('title')).trim(),
@@ -2143,8 +2156,14 @@ function bindEvents() {
         redesignImageUrl: redFile ? await store.uploadImage(redFile) : '',
         createdBy: state.currentUser.name,
         createdAt: new Date().toISOString(),
-      });
+      };
+      store.db.tasks.unshift(newTask);
       await store.saveDb();
+      if (supaSync.isReady(store.db?.supabaseConfig)) {
+        supaSync.pushSingleTask(store.db.supabaseConfig, newTask).catch((err) => {
+          console.warn('Gagal kirim tugas baru ke Supabase:', err.message);
+        });
+      }
       closeModal();
       render();
       showToast('Tugas baru berhasil ditambahkan.', 'success');
