@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bbi-cost-studio-v14';
+const CACHE_NAME = 'bbi-cost-studio-v15';
 const APP_SHELL = [
   './',
   './index.html',
