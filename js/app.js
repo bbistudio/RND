@@ -281,16 +281,26 @@ function enforceRouteAccess() {
   }
 }
 
+let lastActivitySig = '';
+let lastActivityAt = 0;
+
 /**
  * Records non-admin project creation and material changes into the Admin's
- * "Tugas & Lapor Bug" feed (and audit log) so Admin sees every activity.
+ * "Tugas & Lapor Bug" feed (and audit log), then immediately syncs the task
+ * to Supabase so Admin sees every activity in realtime.
  */
 function recordNonAdminActivity(proj, title, description) {
   const user = state.currentUser;
   if (!user || user.role === 'admin') return;
+  const sig = `${user.id || user.email}|${proj?.id || ''}|${title}|${description}`;
+  const now = Date.now();
+  if (sig === lastActivitySig && now - lastActivityAt < 1800) return;
+  lastActivitySig = sig;
+  lastActivityAt = now;
+
   const roleLabel = ROLE_META[user.role]?.label || user.role;
-  store.db.tasks.unshift({
-    id: `task_act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+  const newTask = {
+    id: `task_act_${now}_${Math.random().toString(36).slice(2, 6)}`,
     projectId: proj?.id || '',
     title: `[Aktivitas ${roleLabel}] ${title}`,
     description: `${description} (Oleh: ${user.name})`,
@@ -301,8 +311,14 @@ function recordNonAdminActivity(proj, title, description) {
     redesignImageUrl: '',
     createdBy: user.name,
     createdAt: new Date().toISOString(),
-  });
+  };
+  store.db.tasks.unshift(newTask);
   store.logAudit(user, 'USER_ACTIVITY', 'project', proj?.sku || '', `${title} — ${description}`);
+  if (supaSync.isReady(store.db?.supabaseConfig)) {
+    supaSync.pushSingleTask(store.db.supabaseConfig, newTask).catch((err) => {
+      console.warn('Gagal kirim aktivitas non-admin ke Supabase:', err.message);
+    });
+  }
 }
 
 function render() {
@@ -1608,7 +1624,11 @@ function bindEvents() {
       const proj = getActiveProject();
       if (!proj) return;
       const f = el.dataset.bomCoating;
+      const prevVal = proj.bom.coating[f];
       proj.bom.coating[f] = f === 'manualCost' ? Number(el.value) || 0 : el.value;
+      if (f !== 'manualCost' && String(prevVal || '') !== String(el.value || '')) {
+        recordNonAdminActivity(proj, `Ganti Coating (${proj.sku})`, `Mengganti ${f} coating dari "${prevVal || '-'}" ke "${el.value || '-'}".`);
+      }
       proj.updatedAt = new Date().toISOString();
       await store.saveDb();
       render();
@@ -1618,7 +1638,11 @@ function bindEvents() {
     if (el.dataset.bomPacking) {
       const proj = getActiveProject();
       if (!proj) return;
+      const prevTier = proj.bom.packing.tierId;
       proj.bom.packing.tierId = el.value;
+      if (prevTier !== el.value) {
+        recordNonAdminActivity(proj, `Ganti Packing (${proj.sku})`, `Mengganti tier packing dari "${prevTier || '-'}" ke "${el.value || '-'}".`);
+      }
       proj.updatedAt = new Date().toISOString();
       await store.saveDb();
       render();
@@ -1632,9 +1656,13 @@ function bindEvents() {
       const idx = Number(el.dataset.bomTeak);
       const item = proj.bom.teakItems[idx];
       const field = el.dataset.field;
+      const prevVal = item[field];
       item[field] = ['qty', 'woodMaterialCost', 'laborCost', 'finishingMaterialCost'].includes(field)
         ? Number(el.value) || 0
         : el.value;
+      if (field === 'description' && String(prevVal || '').trim() !== String(el.value || '').trim()) {
+        recordNonAdminActivity(proj, `Ganti Material Kayu (${proj.sku})`, `Mengubah material kayu dari "${prevVal || '(kosong)'}" ke "${el.value || '(kosong)'}".`);
+      }
       proj.updatedAt = new Date().toISOString();
       await store.saveDb();
       render();
@@ -1825,7 +1853,20 @@ function bindEvents() {
       if (submitBtn) submitBtn.disabled = true;
       showBBILoader('Sedang masuk...', 'Memverifikasi akun BBI Anda');
       try {
+        const selectedRole = state.loginRoleTab || 'admin';
         const session = await supaSync.signIn(store.db.supabaseConfig, email, password);
+        if (session.user.role !== selectedRole) {
+          await supaSync.signOut(store.db.supabaseConfig).catch(() => {});
+          hideBBILoader();
+          if (submitBtn) submitBtn.disabled = false;
+          const actualLabel = ROLE_META[session.user.role]?.label || session.user.role;
+          const selectedLabel = ROLE_META[selectedRole]?.label || selectedRole;
+          showToast(
+            `Akses ditolak: email "${email}" terdaftar sebagai ${actualLabel}, bukan ${selectedLabel}. Silakan login lewat tab ${actualLabel}.`,
+            'error'
+          );
+          return;
+        }
         setBBIStatus('Menyinkronkan data...', 'Memuat proyek & master material');
         state.currentUser = session.user;
         state.adminUnlocked = session.user.role === 'admin';

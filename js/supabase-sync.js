@@ -524,6 +524,25 @@ export class SupabaseSync {
     });
   }
 
+  async pushSingleTask(cfg, t) {
+    if (!t || !this.isReady(cfg)) return false;
+    await this.upsertRows(cfg, 'tasks', [{
+      id: t.id,
+      project_id: t.projectId || null,
+      title: t.title,
+      description: t.description || '',
+      priority: t.priority || 'medium',
+      deadline: t.deadline || null,
+      status: t.status || 'open',
+      request_image_url: t.requestImageUrl || '',
+      redesign_image_url: t.redesignImageUrl || '',
+      created_by_name: t.createdBy || null,
+      created_at: t.createdAt || new Date().toISOString(),
+    }], 'id');
+    this.sendRealtimePing?.('tasks');
+    return true;
+  }
+
   async pushAll(store) {
     return this.runExclusive(() => this._pushAllInternal(store));
   }
