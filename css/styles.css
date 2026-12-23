@@ -246,6 +246,7 @@ button, input, select, textarea {
   position: sticky;
   top: 0;
   height: 100vh;
+  z-index: 30;
 }
 
 .sidebar-header {
