@@ -4591,8 +4591,9 @@ table.data-table th.num, table.data-table td.num {
     pointer-events: none;
   }
 
-  .app-shell.sidebar-collapsed .sidebar:not(:hover):not(:focus-within) .nav-section-label,
-  .app-shell.sidebar-collapsed .sidebar:not(:hover):not(:focus-within) .sidebar-dataset-card {
+  /* Keep height 100% identical between collapsed and expanded states */
+  .sidebar .nav-section-label,
+  .sidebar .sidebar-dataset-card {
     display: none;
   }
 }
