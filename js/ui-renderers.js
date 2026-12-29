@@ -257,7 +257,11 @@ function buildSparklineSvg(points, uid, formatType = 'int') {
     x: c.x,
     y: c.y,
     label: c.label,
-    display: formatType === 'usd' ? formatUSD(c.value) : String(Math.round(c.value)),
+    display: formatType === 'usd'
+      ? formatUSD(c.value)
+      : formatType === 'idr'
+        ? formatIDR(c.value)
+        : String(Math.round(c.value)),
   }))));
 
   return `
@@ -485,7 +489,17 @@ export function renderDashboard(state, store) {
 
   const heatmapHtml = buildActivityHeatmap(store);
 
-  const renderCard = (p) => {
+  const dashStage = state.dashboardStageFilter || 'all';
+  const matchDashStage = (p) => dashStage === 'all' || String(p.rndStage || 1) === String(dashStage);
+  const filteredApproved = approvedProjects.filter(matchDashStage);
+  const filteredPending = pendingProjects.filter(matchDashStage);
+  const visiblePool = singleLane ? approvedProjects : allProjects;
+  const dashStageCounts = RND_STAGES.reduce((acc, s) => {
+    acc[s.stage] = visiblePool.filter((p) => String(p.rndStage || 1) === String(s.stage)).length;
+    return acc;
+  }, {});
+
+  const renderCard = (p, idx = 0) => {
     const calc = calculateProjectCosting(p);
     const stageNum = Math.min(4, Math.max(1, Number(p.rndStage) || 1));
     const stageObj = RND_STAGES.find((s) => s.stage === stageNum) || RND_STAGES[0];
@@ -493,7 +507,7 @@ export function renderDashboard(state, store) {
     const constrLabel = calc.components[1].frameConstruction === 'exposed' ? 'Exposed' : 'Full Weave';
 
     return `
-      <article class="project-card ${statusClass}">
+      <article class="project-card ${statusClass} filter-item-enter" style="--row-i:${Math.min(idx, 12)};">
         <div class="project-bento-top">
           <div class="project-thumb-row">
             <div class="project-thumb">
@@ -602,6 +616,19 @@ export function renderDashboard(state, store) {
 
     ${heatmapHtml}
 
+    <div class="filter-chip-bar" role="tablist" aria-label="Filter Tahap Proyek Dashboard">
+      <button type="button" class="filter-chip ${dashStage === 'all' ? 'active' : ''}" data-action="filter-dashboard-stage-chip" data-stage="all">
+        <span>Semua Tahap</span>
+        <span class="filter-chip-count num">${visiblePool.length}</span>
+      </button>
+      ${RND_STAGES.map((s) => `
+        <button type="button" class="filter-chip ${String(dashStage) === String(s.stage) ? 'active' : ''}" data-action="filter-dashboard-stage-chip" data-stage="${s.stage}">
+          <span>${esc(s.short)}</span>
+          <span class="filter-chip-count num">${dashStageCounts[s.stage] || 0}</span>
+        </button>
+      `).join('')}
+    </div>
+
     <div class="bento-workspace ${singleLane ? 'single-lane' : ''}">
       <section class="bento-lane bento-lane-approved">
         <div class="bento-lane-head">
@@ -612,12 +639,12 @@ export function renderDashboard(state, store) {
             </div>
             <p class="card-subtitle">Data terkunci hasil persetujuan Admin untuk acuan Tim Sales &amp; Produksi.</p>
           </div>
-          <span class="badge badge-emerald num">${approvedProjects.length} Approved</span>
+          <span class="badge badge-emerald num">${filteredApproved.length} Approved</span>
         </div>
         <div class="bento-cards-stack">
-          ${approvedProjects.length
-            ? approvedProjects.map(renderCard).join('')
-            : `<div class="bento-cell"><p style="color:var(--muted);margin:0;">Belum ada kartu produk yang berstatus Approved.</p></div>`}
+          ${filteredApproved.length
+            ? filteredApproved.map((p, i) => renderCard(p, i)).join('')
+            : `<div class="bento-cell"><p style="color:var(--muted);margin:0;">Tidak ada kartu produk Approved pada filter ini.</p></div>`}
         </div>
       </section>
 
@@ -631,12 +658,12 @@ export function renderDashboard(state, store) {
               </div>
               <p class="card-subtitle">Dalam proses R&amp;D &amp; Costing hingga Finalisasi HPP.</p>
             </div>
-            <span class="badge badge-amber num">${pendingProjects.length} Pending</span>
+            <span class="badge badge-amber num">${filteredPending.length} Pending</span>
           </div>
           <div class="bento-cards-stack">
-            ${pendingProjects.length
-              ? pendingProjects.map(renderCard).join('')
-              : `<div class="bento-cell"><p style="color:var(--muted);margin:0;">Tidak ada proyek pending.</p></div>`}
+            ${filteredPending.length
+              ? filteredPending.map((p, i) => renderCard(p, i)).join('')
+              : `<div class="bento-cell"><p style="color:var(--muted);margin:0;">Tidak ada proyek pending pada filter ini.</p></div>`}
           </div>
         </section>
       ` : ''}
@@ -737,6 +764,42 @@ export function renderProjectsList(state, store) {
           </tbody>
         </table>
       </div>
+    </div>
+  `;
+}
+
+function renderBomKpiGrid(calc, project, isFinalStage = false) {
+  const compSeries = Object.values(calc.components).map((c) => ({
+    label: c.label.replace(/^\d+\.\s*/, ''),
+    value: Number(c.total) || 0,
+  }));
+  const hppTotalSeries = [
+    { label: 'HPP Murni', value: calc.pureHpp },
+    { label: 'Beban', value: calc.overheadCost },
+    { label: 'Total HPP', value: calc.totalHpp },
+  ];
+  const usdSeries = Object.values(calc.components).map((c) => ({
+    label: c.label.replace(/^\d+\.\s*/, ''),
+    value: calc.exchangeRateUsd ? (Number(c.total) || 0) / calc.exchangeRateUsd : 0,
+  }));
+
+  const tile = (key, label, rawVal, formattedVal, sub, sparkPts, fmt) => `
+    <div class="kpi-card filter-item-enter">
+      <div class="kpi-label">${label}</div>
+      <div class="kpi-main-row">
+        <div class="kpi-value num" data-kpi-count data-kpi-key="${esc(`${project.id}_${key}`)}" data-kpi-target="${Number(rawVal) || 0}" data-kpi-format="${fmt}">${formattedVal}</div>
+        ${buildSparklineSvg(sparkPts, `${project.id}_${key}`, fmt)}
+      </div>
+      <div class="kpi-sub">${sub}</div>
+    </div>
+  `;
+
+  return `
+    <div class="kpi-grid">
+      ${tile('pure', isFinalStage ? 'HPP Murni (1–7)' : 'HPP Murni', calc.pureHpp, formatIDR(calc.pureHpp), isFinalStage ? 'Total komponen material &amp; kerja' : 'Snapshot tarif saat proyek dibuat', compSeries, 'idr')}
+      ${tile('overhead', 'Beban Produksi', calc.overheadCost, formatIDR(calc.overheadCost), `Tier: ${esc(calc.overheadTierLabel)}`, hppTotalSeries, 'idr')}
+      ${tile('total_idr', 'Total HPP Produksi', calc.totalHpp, formatIDR(calc.totalHpp), 'HPP Murni + Beban Produksi', hppTotalSeries, 'idr')}
+      ${tile('total_usd', 'Total HPP (USD)', calc.totalHppUsd, formatUSD(calc.totalHppUsd), `Kurs ${formatIDR(calc.exchangeRateUsd)} / USD`, usdSeries, 'usd')}
     </div>
   `;
 }
@@ -953,30 +1016,7 @@ export function renderProjectDetail(state, store) {
       ` : ''}
     </div>
 
-    ${roleMeta.canSeePrices ? `
-      <div class="kpi-grid">
-        <div class="kpi-card">
-          <div class="kpi-label">HPP Murni</div>
-          <div class="kpi-value num">${formatIDR(calc.pureHpp)}</div>
-          <div class="kpi-sub">Snapshot tarif saat proyek dibuat</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Beban Produksi</div>
-          <div class="kpi-value num">${formatIDR(calc.overheadCost)}</div>
-          <div class="kpi-sub">Tier: ${esc(calc.overheadTierLabel)}</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Total HPP Produksi</div>
-          <div class="kpi-value num">${formatIDR(calc.totalHpp)}</div>
-          <div class="kpi-sub">HPP Murni + Beban Produksi</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Total HPP (USD)</div>
-          <div class="kpi-value num">${formatUSD(calc.totalHppUsd)}</div>
-          <div class="kpi-sub">Kurs ${formatIDR(calc.exchangeRateUsd)} / USD</div>
-        </div>
-      </div>
-    ` : `
+    ${roleMeta.canSeePrices ? renderBomKpiGrid(calc, project, false) : `
       <div class="alert alert-info">
         <div><strong>Antarmuka R&amp;D (Tanpa Tampilan Harga):</strong> Anda menyusun spesifikasi teknis, dimensi, berat bersih/kotor, batang pipa (600cm), luas anyaman, dan kebutuhan aksesoris. Tekan <strong>Simpan Proyek</strong> setelah mengisi komponen.</div>
       </div>
@@ -1463,29 +1503,7 @@ export function renderProjectDetail(state, store) {
   const renderStage4 = () => {
     const maxComp = Math.max(1, ...Object.values(calc.components).map((c) => c.total));
     return `
-      ${roleMeta.canSeePrices ? `
-        <div class="kpi-grid">
-          <div class="kpi-card">
-            <div class="kpi-label">HPP Murni (1–7)</div>
-            <div class="kpi-value num">${formatIDR(calc.pureHpp)}</div>
-            <div class="kpi-sub">Total komponen material &amp; kerja</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Beban Produksi</div>
-            <div class="kpi-value num">${formatIDR(calc.overheadCost)}</div>
-            <div class="kpi-sub">Tier: ${esc(calc.overheadTierLabel)}</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Total HPP Produksi</div>
-            <div class="kpi-value num">${formatIDR(calc.totalHpp)}</div>
-            <div class="kpi-sub">HPP Murni + Beban Produksi</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Total HPP (USD)</div>
-            <div class="kpi-value num" style="color:var(--accent);">${formatUSD(calc.totalHppUsd)}</div>
-            <div class="kpi-sub">Kurs ${formatIDR(calc.exchangeRateUsd)} / USD</div>
-          </div>
-        </div>
+      ${roleMeta.canSeePrices ? renderBomKpiGrid(calc, project, true) : ''}
 
         <div class="grid-2" style="margin-bottom:16px;">
           <div class="card">

@@ -4,7 +4,7 @@
 
 import { buildPrintableHtml, downloadProductCardJpeg } from './card-exporter.js';
 import { serializeAccessoriesCsv, serializePipesCsv, serializeWeavingCsv } from './csv-parser.js';
-import { formatUSD, snapshotRates, WEAVING_LABOR_TYPES, WEAVING_MOTIFS } from './hpp-engine.js';
+import { formatIDR, formatUSD, snapshotRates, WEAVING_LABOR_TYPES, WEAVING_MOTIFS } from './hpp-engine.js';
 import { getEffectiveRoleMeta, DataStore, ROLE_META } from './storage.js';
 import { SupabaseSync } from './supabase-sync.js';
 import {
@@ -34,9 +34,10 @@ const initialTheme = (() => {
 })();
 const initialSidebarCollapsed = (() => {
   try {
-    return localStorage.getItem(SIDEBAR_RAIL_KEY) === '1';
+    const saved = localStorage.getItem(SIDEBAR_RAIL_KEY);
+    return saved === null ? true : saved === '1';
   } catch {
-    return false;
+    return true;
   }
 })();
 document.documentElement.dataset.theme = initialTheme;
@@ -59,6 +60,7 @@ const state = {
   costingProjectId: null,
   projectSearch: '',
   projectStageFilter: 'all',
+  dashboardStageFilter: 'all',
   materialTab: 'accessories',
   materialSearch: '',
   auditSearch: '',
@@ -386,7 +388,13 @@ function animateKpiCounters() {
   lastRenderedRoute = state.route;
   if (!els.length) return;
 
-  const formatVal = (val, fmt) => (fmt === 'usd' ? formatUSD(val) : String(Math.round(val)));
+  const formatVal = (val, fmt) => (
+    fmt === 'usd'
+      ? formatUSD(val)
+      : fmt === 'idr'
+        ? formatIDR(val)
+        : String(Math.round(val))
+  );
 
   els.forEach((el) => {
     const key = el.dataset.kpiKey || '';
@@ -1079,6 +1087,12 @@ function bindEvents() {
       if (!dd) return;
       const isOpen = dd.classList.toggle('open');
       btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      return;
+    }
+
+    if (action === 'filter-dashboard-stage-chip') {
+      state.dashboardStageFilter = btn.dataset.stage || 'all';
+      render();
       return;
     }
 
