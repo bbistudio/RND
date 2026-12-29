@@ -44,6 +44,7 @@ const ICONS = {
   sun: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
   moon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
   railToggle: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>`,
+  userAvatar: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="10" r="3"/><path d="M7 20.662V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.662"/></svg>`,
 };
 
 export function statusBadge(status) {
@@ -122,21 +123,18 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
   const approvedCount = store.db.projects.filter((p) => p.status === 'approved').length;
   const openTasks = store.db.tasks.filter((t) => t.status !== 'done').length;
 
-  const totalProj = Math.max(1, store.db.projects.length);
   const navItems = [
-    { id: 'dashboard', label: 'Dashboard', short: 'Dash', icon: ICONS.dashboard, show: true, count: approvedCount, color: '#f97316', pct: Math.round((approvedCount / totalProj) * 100) || 73 },
-    { id: 'projects', label: 'Proyek R&D & BOM', short: 'Proyek', icon: ICONS.projects, show: user.role !== 'sales_guest', count: pendingCount, color: '#22c55e', pct: Math.round((pendingCount / totalProj) * 100) || 42 },
-    { id: 'costing', label: 'Kalkulasi Costing', short: 'Cost', icon: ICONS.costing, show: user.role === 'admin' || user.role === 'costing', color: '#eab308', pct: 64 },
-    { id: 'materials', label: 'Master Material (CSV)', short: 'CSV', icon: ICONS.materials, show: user.role === 'admin', color: '#38bdf8', pct: 80 },
-    { id: 'tasks', label: 'Tugas & Lapor Bug', short: 'Tugas', icon: ICONS.tasks, show: user.role === 'admin', count: openTasks, color: '#f43f5e', pct: openTasks ? Math.min(100, openTasks * 20) : 25 },
-    { id: 'settings', label: 'Master Tarif & DB', short: 'Tarif', icon: ICONS.settings, show: user.role === 'admin', color: '#a855f7', pct: 55 },
-    { id: 'audit', label: 'Audit Log', short: 'Audit', icon: ICONS.audit, show: user.role === 'admin', color: '#14b8a6', pct: 48 },
+    { id: 'dashboard', label: 'Dashboard', icon: ICONS.dashboard, show: true, count: approvedCount },
+    { id: 'projects', label: 'Proyek R&D & BOM', icon: ICONS.projects, show: user.role !== 'sales_guest', count: pendingCount },
+    { id: 'costing', label: 'Kalkulasi Costing', icon: ICONS.costing, show: user.role === 'admin' || user.role === 'costing' },
+    { id: 'materials', label: 'Master Material (CSV)', icon: ICONS.materials, show: user.role === 'admin' },
+    { id: 'tasks', label: 'Tugas & Lapor Bug', icon: ICONS.tasks, show: user.role === 'admin', count: openTasks },
+    { id: 'settings', label: 'Master Tarif & DB', icon: ICONS.settings, show: user.role === 'admin' },
+    { id: 'audit', label: 'Audit Log', icon: ICONS.audit, show: user.role === 'admin' },
   ].filter((n) => n.show);
 
-  const ringCirc = 2 * Math.PI * 16; // r=16 -> ~100.53
-
   return `
-    <div class="app-shell ${state.mobileNavOpen ? 'nav-open' : ''}" data-role="${esc(user.role)}">
+    <div class="app-shell ${state.mobileNavOpen ? 'nav-open' : ''} ${state.sidebarCollapsed ? 'sidebar-collapsed' : ''}" data-role="${esc(user.role)}">
       <div class="mobile-nav-backdrop" data-action="close-mobile-nav"></div>
       <aside class="sidebar">
         <div class="sidebar-header">
@@ -148,40 +146,40 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
             <div class="sidebar-sub">R&amp;D &amp; HPP System</div>
           </div>
         </div>
+        <div class="sidebar-user-top" title="${esc(user.name)} (${esc(roleMeta.label)})">
+          <span class="nav-btn-icon sidebar-avatar-icon">${ICONS.userAvatar}</span>
+          <div class="sidebar-user-meta">
+            <div class="sidebar-user-name">${esc(user.name)}</div>
+            <div class="sidebar-user-handle">${esc(roleMeta.label)}</div>
+          </div>
+        </div>
         <nav class="sidebar-nav">
-          ${navItems.map((n) => {
-            const pct = Math.max(8, Math.min(100, Number(n.pct) || 50));
-            const dashOffset = (ringCirc * (1 - pct / 100)).toFixed(1);
-            const tooltipText = n.count !== undefined ? `${n.label} (${n.count})` : n.label;
-            return `
-              <button type="button" class="nav-btn ${state.route === n.id ? 'active' : ''}" data-action="nav" data-route="${n.id}" data-tooltip="${esc(tooltipText)}" aria-label="${esc(tooltipText)}">
-                <span class="nav-ring-wrap" style="--ring-color:${n.color};">
-                  <svg class="nav-ring-svg" viewBox="0 0 38 38" aria-hidden="true">
-                    <circle class="nav-ring-track" cx="19" cy="19" r="16" />
-                    <circle class="nav-ring-fill" cx="19" cy="19" r="16" stroke-dasharray="${ringCirc.toFixed(1)}" stroke-dashoffset="${dashOffset}" />
-                  </svg>
-                  <span class="nav-btn-icon">${n.icon}</span>
-                </span>
-                <span class="nav-mini-label">${n.count !== undefined ? n.count : esc(n.short)}</span>
-                <span class="nav-btn-label">${n.label}</span>
-                ${n.count !== undefined ? `<span class="nav-count">${n.count}</span>` : ''}
-              </button>
-            `;
-          }).join('')}
+          ${navItems.map((n) => `
+            <button type="button" class="nav-btn ${state.route === n.id ? 'active' : ''}" data-action="nav" data-route="${n.id}" data-tooltip="${esc(n.label)}" title="${esc(n.label)}">
+              <span class="nav-btn-icon">${n.icon}</span>
+              <span class="nav-btn-label">${n.label}</span>
+              ${n.count !== undefined ? `<span class="nav-count">${n.count}</span>` : ''}
+            </button>
+          `).join('')}
+
+          ${user.role === 'admin' ? `
+            <div class="nav-section-label" style="margin-top: 10px;">Dataset Terpisah</div>
+            <div class="sidebar-dataset-card">
+              <div class="sidebar-dataset-row"><span>Aksesoris</span><strong>${store.materials.accessories.length}</strong></div>
+              <div class="sidebar-dataset-row"><span>Pipa Alu/Iron/SS</span><strong>${store.materials.pipes.length}</strong></div>
+              <div class="sidebar-dataset-row"><span>Synthetic/Rope</span><strong>${store.materials.weaving.length}</strong></div>
+            </div>
+          ` : ''}
         </nav>
         <div class="sidebar-footer">
-          <button type="button" class="sidebar-theme-btn sidebar-pill-btn" data-action="toggle-theme" data-tooltip="${state.theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}" aria-label="Ganti Tema">
-            ${state.theme === 'light' ? `${ICONS.moon} <span>Mode Gelap</span>` : `${ICONS.sun} <span>Mode Terang</span>`}
+          <button type="button" class="nav-btn sidebar-theme-btn" data-action="toggle-theme" data-tooltip="${state.theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}" title="Ganti Tema Gelap / Terang">
+            <span class="nav-btn-icon">${state.theme === 'light' ? ICONS.moon : ICONS.sun}</span>
+            <span class="nav-btn-label">${state.theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}</span>
           </button>
-          <div class="user-pill">
-            <div class="user-pill-info" style="min-width:0;">
-              <div class="user-name">${esc(user.name)}</div>
-              <div class="user-role">${esc(roleMeta.label)}</div>
-            </div>
-            <button type="button" class="btn btn-sm sidebar-logout-btn sidebar-pill-btn" data-action="logout" data-tooltip="Keluar (${esc(user.name)})" aria-label="Keluar">
-              ${ICONS.logout}
-            </button>
-          </div>
+          <button type="button" class="nav-btn sidebar-logout-item" data-action="logout" data-tooltip="Keluar" title="Keluar">
+            <span class="nav-btn-icon">${ICONS.logout}</span>
+            <span class="nav-btn-label">Log out</span>
+          </button>
         </div>
       </aside>
 
