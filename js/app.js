@@ -2012,7 +2012,7 @@ function bindEvents() {
     if (e.target.classList?.contains('kpi-sparkline')) {
       e.target.classList.remove('is-hovering');
     }
-    if (e.target.classList?.contains('heatmap-grid')) {
+    if (e.target.classList?.contains('heatmap-grid') || e.target.classList?.contains('activity-chart-bars')) {
       const tip = e.target.closest('.heatmap-wrap')?.querySelector('.heatmap-tooltip');
       if (tip) tip.classList.remove('visible');
     }

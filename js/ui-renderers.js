@@ -308,53 +308,64 @@ function buildActivityHeatmap(store) {
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const weeks = 12;
-  const totalDays = weeks * 7;
-  // Align end of grid to Sunday of the current week so columns are Mon..Sun
-  const dayOfWeek = (today.getDay() + 6) % 7; // 0 = Mon .. 6 = Sun
-  const startDate = new Date(today);
-  startDate.setDate(today.getDate() - (totalDays - 1 - (6 - dayOfWeek)));
-
-  const cells = [];
-  const monthLabels = [];
-  let lastMonth = -1;
+  const daysCount = 14;
+  const days = [];
   let totalActivities = 0;
   let activeDays = 0;
+  let maxCount = 1;
 
-  for (let i = 0; i < totalDays; i++) {
-    const d = new Date(startDate);
-    d.setDate(startDate.getDate() + i);
-    const weekIdx = Math.floor(i / 7);
-    const rowIdx = i % 7;
-    if (rowIdx === 0 && d.getMonth() !== lastMonth) {
-      monthLabels.push({
-        weekIdx,
-        label: d.toLocaleDateString('id-ID', { month: 'short' }),
-      });
-      lastMonth = d.getMonth();
-    }
-
+  for (let i = daysCount - 1; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const isFuture = d > today;
-    const count = isFuture ? 0 : (countsByDay.get(key) || 0);
+    const count = countsByDay.get(key) || 0;
     if (count > 0) {
       totalActivities += count;
       activeDays += 1;
     }
-    const level = isFuture ? -1 : count === 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : count <= 5 ? 3 : 4;
-    const dateLabel = d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-    cells.push({ key, weekIdx, rowIdx, count, level, dateLabel, isFuture });
+    if (count > maxCount) maxCount = count;
+    days.push({
+      key,
+      count,
+      isToday: i === 0,
+      shortDay: d.toLocaleDateString('id-ID', { weekday: 'short' }),
+      shortDate: d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }),
+      dateLabel: d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
+    });
   }
 
-  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  const todayCount = countsByDay.get(todayKey) || 0;
+  const todayCount = days[days.length - 1]?.count || 0;
+
+  // Build SVG smooth area + glowing line coordinates
+  const svgW = 700;
+  const svgH = 140;
+  const padX = 24;
+  const padTop = 18;
+  const padBottom = 8;
+  const usableH = svgH - padTop - padBottom;
+
+  const pts = days.map((d, idx) => {
+    const x = padX + (idx / Math.max(1, days.length - 1)) * (svgW - padX * 2);
+    const ratio = maxCount > 0 ? d.count / maxCount : 0;
+    const y = svgH - padBottom - ratio * usableH;
+    return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), ...d };
+  });
+
+  // Smooth cubic bezier path
+  const linePath = pts.reduce((acc, p, i) => {
+    if (i === 0) return `M${p.x},${p.y}`;
+    const prev = pts[i - 1];
+    const cx = ((prev.x + p.x) / 2).toFixed(1);
+    return `${acc} C${cx},${prev.y} ${cx},${p.y} ${p.x},${p.y}`;
+  }, '');
+  const areaPath = `${linePath} L${pts[pts.length - 1].x},${svgH} L${pts[0].x},${svgH} Z`;
 
   return `
     <section class="card activity-heatmap-card">
       <div class="heatmap-header">
         <div>
-          <h3 class="card-title">Activity Heatmap R&amp;D &amp; Costing</h3>
-          <p class="card-subtitle">Intensitas aktivitas proyek, tugas, dan audit log dalam 12 minggu terakhir.</p>
+          <h3 class="card-title">Grafik Aktivitas R&amp;D &amp; Costing</h3>
+          <p class="card-subtitle">Tren aktivitas proyek, tugas, dan audit log dalam 14 hari terakhir.</p>
         </div>
         <div class="heatmap-stats">
           <span class="heatmap-stat-pill num"><strong>${totalActivities}</strong> Aktivitas</span>
@@ -363,45 +374,51 @@ function buildActivityHeatmap(store) {
         </div>
       </div>
 
-      <div class="heatmap-wrap">
-        <div class="heatmap-months" style="grid-template-columns: 28px repeat(${weeks}, minmax(0, 1fr));">
-          <span></span>
-          ${Array.from({ length: weeks }, (_, w) => {
-            const m = monthLabels.find((x) => x.weekIdx === w);
-            return `<span class="heatmap-month-label">${m ? esc(m.label) : ''}</span>`;
-          }).join('')}
-        </div>
-        <div class="heatmap-body">
-          <div class="heatmap-weekdays">
-            <span>Sen</span>
-            <span></span>
-            <span>Rab</span>
-            <span></span>
-            <span>Jum</span>
-            <span></span>
-            <span>Min</span>
+      <div class="heatmap-wrap activity-chart-wrap">
+        <div class="activity-chart-stage">
+          <div class="activity-chart-gridlines" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
           </div>
-          <div class="heatmap-grid" style="grid-template-columns: repeat(${weeks}, minmax(0, 1fr));">
-            ${cells.map((c) => c.isFuture
-              ? `<span class="heatmap-cell is-future" aria-hidden="true"></span>`
-              : `<button type="button" class="heatmap-cell" data-level="${c.level}" data-date="${esc(c.dateLabel)}" data-count="${c.count}" aria-label="${esc(c.dateLabel)}: ${c.count} aktivitas"></button>`
-            ).join('')}
+
+          <svg class="activity-chart-svg" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="activityAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="currentColor" stop-opacity="0.34" />
+                <stop offset="100%" stop-color="currentColor" stop-opacity="0.0" />
+              </linearGradient>
+            </defs>
+            <path class="activity-chart-area" d="${areaPath}" fill="url(#activityAreaGrad)" />
+            <path class="activity-chart-line" d="${linePath}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
+          </svg>
+
+          <div class="activity-chart-bars" style="grid-template-columns: repeat(${daysCount}, minmax(0, 1fr));">
+            ${days.map((d, idx) => {
+              const pct = maxCount > 0 ? Math.max(6, Math.round((d.count / maxCount) * 100)) : 6;
+              return `
+                <button
+                  type="button"
+                  class="activity-bar-col heatmap-cell ${d.isToday ? 'is-today' : ''}"
+                  data-date="${esc(d.dateLabel)}"
+                  data-count="${d.count}"
+                  style="--bar-i:${idx}; --bar-h:${d.count > 0 ? pct : 4}%;"
+                  aria-label="${esc(d.dateLabel)}: ${d.count} aktivitas"
+                >
+                  <span class="activity-bar-track">
+                    <span class="activity-bar-fill ${d.count === 0 ? 'is-zero' : ''}"></span>
+                  </span>
+                  <span class="activity-bar-dot ${d.count === 0 ? 'is-zero' : ''}"></span>
+                  <span class="activity-bar-label">${esc(d.shortDate)}</span>
+                </button>
+              `;
+            }).join('')}
           </div>
         </div>
         <div class="heatmap-tooltip" role="tooltip" aria-hidden="true"></div>
       </div>
 
       <div class="heatmap-footer">
-        <span class="heatmap-hint">Arahkan kursor ke kotak untuk detail harian</span>
-        <div class="heatmap-legend">
-          <span>Sepi</span>
-          <span class="heatmap-cell" data-level="0" aria-hidden="true"></span>
-          <span class="heatmap-cell" data-level="1" aria-hidden="true"></span>
-          <span class="heatmap-cell" data-level="2" aria-hidden="true"></span>
-          <span class="heatmap-cell" data-level="3" aria-hidden="true"></span>
-          <span class="heatmap-cell" data-level="4" aria-hidden="true"></span>
-          <span>Padat</span>
-        </div>
+        <span class="heatmap-hint">Arahkan kursor ke batang grafik untuk detail harian</span>
+        <span class="heatmap-hint num">Puncak 14 hari: <strong>${maxCount}</strong> aktivitas/hari</span>
       </div>
     </section>
   `;
