@@ -43,6 +43,7 @@ const ICONS = {
   menu: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>`,
   sun: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
   moon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
+  railToggle: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>`,
 };
 
 export function statusBadge(status) {
@@ -132,14 +133,24 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
   ].filter((n) => n.show);
 
   return `
-    <div class="app-shell ${state.mobileNavOpen ? 'nav-open' : ''}" data-role="${esc(user.role)}">
+    <div class="app-shell ${state.mobileNavOpen ? 'nav-open' : ''} ${state.sidebarCollapsed ? 'sidebar-collapsed' : ''}" data-role="${esc(user.role)}">
       <div class="mobile-nav-backdrop" data-action="close-mobile-nav"></div>
       <aside class="sidebar">
+        <button
+          type="button"
+          class="sidebar-rail-toggle"
+          data-action="toggle-sidebar-rail"
+          aria-expanded="${state.sidebarCollapsed ? 'false' : 'true'}"
+          title="${state.sidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar (Rail)'}"
+          aria-label="${state.sidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar'}"
+        >
+          ${ICONS.railToggle}
+        </button>
         <div class="sidebar-header">
           <div class="sidebar-logo">
             <img src="./icons/bbi-logo.jpg" alt="Logo BBI BaleBali International" />
           </div>
-          <div>
+          <div class="sidebar-brand-text">
             <div class="sidebar-title">BBI Cost Studio</div>
             <div class="sidebar-sub">R&amp;D &amp; HPP System</div>
           </div>
@@ -147,7 +158,7 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
         <nav class="sidebar-nav">
           <div class="nav-section-label">Menu Utama</div>
           ${navItems.map((n) => `
-            <button type="button" class="nav-btn ${state.route === n.id ? 'active' : ''}" data-action="nav" data-route="${n.id}">
+            <button type="button" class="nav-btn ${state.route === n.id ? 'active' : ''}" data-action="nav" data-route="${n.id}" data-tooltip="${esc(n.label)}" title="${esc(n.label)}">
               <span class="nav-btn-icon">${n.icon}</span>
               <span class="nav-btn-label">${n.label}</span>
               ${n.count !== undefined ? `<span class="nav-count">${n.count}</span>` : ''}
@@ -164,15 +175,15 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
           ` : ''}
         </nav>
         <div class="sidebar-footer">
-          <button type="button" class="sidebar-theme-btn" data-action="toggle-theme" title="Ganti Tema Gelap / Terang">
+          <button type="button" class="sidebar-theme-btn" data-action="toggle-theme" data-tooltip="${state.theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}" title="Ganti Tema Gelap / Terang">
             ${state.theme === 'light' ? `${ICONS.moon} <span>Mode Gelap</span>` : `${ICONS.sun} <span>Mode Terang</span>`}
           </button>
           <div class="user-pill">
-            <div style="min-width:0;">
+            <div class="user-pill-info" style="min-width:0;">
               <div class="user-name">${esc(user.name)}</div>
               <div class="user-role">${esc(roleMeta.label)}</div>
             </div>
-            <button type="button" class="btn btn-sm sidebar-logout-btn" data-action="logout" title="Keluar">
+            <button type="button" class="btn btn-sm sidebar-logout-btn" data-action="logout" data-tooltip="Keluar" title="Keluar">
               ${ICONS.logout}
             </button>
           </div>
@@ -220,6 +231,175 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
 // ---------------------------------------------------------------------------
 // Dashboard View (Approved vs Pending + RBAC Isolation)
 // ---------------------------------------------------------------------------
+function buildSparklineSvg(points, uid, formatType = 'int') {
+  const pts = Array.isArray(points) && points.length ? points : [{ label: 'Hari Ini', value: 0 }];
+  const w = 120;
+  const h = 34;
+  const padX = 4;
+  const padY = 5;
+  const values = pts.map((p) => Number(p.value) || 0);
+  const minVal = Math.min(...values);
+  const maxVal = Math.max(...values);
+  const range = maxVal - minVal || 1;
+
+  const coords = pts.map((p, idx) => {
+    const x = pts.length === 1 ? w / 2 : padX + (idx / (pts.length - 1)) * (w - padX * 2);
+    const y = maxVal === minVal
+      ? h / 2
+      : h - padY - ((Number(p.value) - minVal) / range) * (h - padY * 2);
+    return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), label: p.label, value: Number(p.value) || 0 };
+  });
+
+  const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x},${c.y}`).join(' ');
+  const areaPath = `${linePath} L${coords[coords.length - 1].x},${h} L${coords[0].x},${h} Z`;
+  const gradId = `sparkGrad-${uid}`;
+  const encodedPts = esc(JSON.stringify(coords.map((c) => ({
+    x: c.x,
+    y: c.y,
+    label: c.label,
+    display: formatType === 'usd' ? formatUSD(c.value) : String(Math.round(c.value)),
+  }))));
+
+  return `
+    <div class="kpi-sparkline-wrap">
+      <div class="kpi-sparkline" data-sparkline-points="${encodedPts}" tabindex="0" aria-label="Tren grafik KPI">
+        <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="currentColor" stop-opacity="0.28" />
+              <stop offset="100%" stop-color="currentColor" stop-opacity="0.0" />
+            </linearGradient>
+          </defs>
+          <path class="sparkline-area" d="${areaPath}" fill="url(#${gradId})" />
+          <path class="sparkline-line" d="${linePath}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          <line class="sparkline-guide" x1="0" y1="0" x2="0" y2="${h}" />
+          <circle class="sparkline-active-dot" cx="${coords[coords.length - 1].x}" cy="${coords[coords.length - 1].y}" r="3.2" />
+        </svg>
+        <div class="sparkline-tooltip" role="tooltip" aria-hidden="true"></div>
+      </div>
+    </div>
+  `;
+}
+
+function buildActivityHeatmap(store) {
+  const countsByDay = new Map();
+  const addStamp = (ts) => {
+    if (!ts) return;
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return;
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    countsByDay.set(key, (countsByDay.get(key) || 0) + 1);
+  };
+
+  (store.db.projects || []).forEach((p) => {
+    addStamp(p.createdAt);
+    addStamp(p.updatedAt);
+    addStamp(p.approvedAt);
+  });
+  (store.db.tasks || []).forEach((t) => addStamp(t.createdAt));
+  (store.db.auditLogs || []).forEach((l) => addStamp(l.createdAt));
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const weeks = 12;
+  const totalDays = weeks * 7;
+  // Align end of grid to Sunday of the current week so columns are Mon..Sun
+  const dayOfWeek = (today.getDay() + 6) % 7; // 0 = Mon .. 6 = Sun
+  const startDate = new Date(today);
+  startDate.setDate(today.getDate() - (totalDays - 1 - (6 - dayOfWeek)));
+
+  const cells = [];
+  const monthLabels = [];
+  let lastMonth = -1;
+  let totalActivities = 0;
+  let activeDays = 0;
+
+  for (let i = 0; i < totalDays; i++) {
+    const d = new Date(startDate);
+    d.setDate(startDate.getDate() + i);
+    const weekIdx = Math.floor(i / 7);
+    const rowIdx = i % 7;
+    if (rowIdx === 0 && d.getMonth() !== lastMonth) {
+      monthLabels.push({
+        weekIdx,
+        label: d.toLocaleDateString('id-ID', { month: 'short' }),
+      });
+      lastMonth = d.getMonth();
+    }
+
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const isFuture = d > today;
+    const count = isFuture ? 0 : (countsByDay.get(key) || 0);
+    if (count > 0) {
+      totalActivities += count;
+      activeDays += 1;
+    }
+    const level = isFuture ? -1 : count === 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : count <= 5 ? 3 : 4;
+    const dateLabel = d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    cells.push({ key, weekIdx, rowIdx, count, level, dateLabel, isFuture });
+  }
+
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const todayCount = countsByDay.get(todayKey) || 0;
+
+  return `
+    <section class="card activity-heatmap-card">
+      <div class="heatmap-header">
+        <div>
+          <h3 class="card-title">Activity Heatmap R&amp;D &amp; Costing</h3>
+          <p class="card-subtitle">Intensitas aktivitas proyek, tugas, dan audit log dalam 12 minggu terakhir.</p>
+        </div>
+        <div class="heatmap-stats">
+          <span class="heatmap-stat-pill num"><strong>${totalActivities}</strong> Aktivitas</span>
+          <span class="heatmap-stat-pill num"><strong>${activeDays}</strong> Hari Aktif</span>
+          <span class="heatmap-stat-pill num">Hari ini: <strong>${todayCount}</strong></span>
+        </div>
+      </div>
+
+      <div class="heatmap-wrap">
+        <div class="heatmap-months" style="grid-template-columns: 28px repeat(${weeks}, minmax(0, 1fr));">
+          <span></span>
+          ${Array.from({ length: weeks }, (_, w) => {
+            const m = monthLabels.find((x) => x.weekIdx === w);
+            return `<span class="heatmap-month-label">${m ? esc(m.label) : ''}</span>`;
+          }).join('')}
+        </div>
+        <div class="heatmap-body">
+          <div class="heatmap-weekdays">
+            <span>Sen</span>
+            <span></span>
+            <span>Rab</span>
+            <span></span>
+            <span>Jum</span>
+            <span></span>
+            <span>Min</span>
+          </div>
+          <div class="heatmap-grid" style="grid-template-columns: repeat(${weeks}, minmax(0, 1fr));">
+            ${cells.map((c) => c.isFuture
+              ? `<span class="heatmap-cell is-future" aria-hidden="true"></span>`
+              : `<button type="button" class="heatmap-cell" data-level="${c.level}" data-date="${esc(c.dateLabel)}" data-count="${c.count}" aria-label="${esc(c.dateLabel)}: ${c.count} aktivitas"></button>`
+            ).join('')}
+          </div>
+        </div>
+        <div class="heatmap-tooltip" role="tooltip" aria-hidden="true"></div>
+      </div>
+
+      <div class="heatmap-footer">
+        <span class="heatmap-hint">Arahkan kursor ke kotak untuk detail harian</span>
+        <div class="heatmap-legend">
+          <span>Sepi</span>
+          <span class="heatmap-cell" data-level="0" aria-hidden="true"></span>
+          <span class="heatmap-cell" data-level="1" aria-hidden="true"></span>
+          <span class="heatmap-cell" data-level="2" aria-hidden="true"></span>
+          <span class="heatmap-cell" data-level="3" aria-hidden="true"></span>
+          <span class="heatmap-cell" data-level="4" aria-hidden="true"></span>
+          <span>Padat</span>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
 export function renderDashboard(state, store) {
   const user = state.currentUser;
   const roleMeta = getEffectiveRoleMeta(user);
@@ -232,34 +412,78 @@ export function renderDashboard(state, store) {
     ? approvedProjects.reduce((s, p) => s + calculateProjectCosting(p).totalHppUsd, 0) / approvedProjects.length
     : 0;
 
-  const kpiTile = (label, value, sub, iconSvg) => `
+  // Build 7-point sparkline series from real project/task/stage distributions
+  const last7DaysSeries = (predicate) => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(today);
+      d.setDate(today.getDate() - (6 - i));
+      const label = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+      return { label, value: predicate(d) };
+    });
+  };
+
+  const approvedSeries = last7DaysSeries((d) =>
+    approvedProjects.filter((p) => new Date(p.approvedAt || p.updatedAt || p.createdAt || 0) <= new Date(d.getTime() + 86399999)).length
+  );
+  const waitingSeries = RND_STAGES.map((s) => ({
+    label: s.short,
+    value: waitingApproval.filter((p) => (Number(p.rndStage) || 1) === s.stage).length,
+  }));
+  const pendingSeries = RND_STAGES.map((s) => ({
+    label: s.short,
+    value: pendingProjects.filter((p) => (Number(p.rndStage) || 1) === s.stage).length,
+  }));
+  const hppSeries = approvedProjects.slice(0, 8).map((p) => ({
+    label: p.sku || p.productName,
+    value: calculateProjectCosting(p).totalHppUsd,
+  }));
+  const openTasksSeries = last7DaysSeries((d) =>
+    store.db.tasks.filter((t) => t.status !== 'done' && new Date(t.createdAt || 0) <= new Date(d.getTime() + 86399999)).length
+  );
+  const materialsSeries = [
+    { label: 'Aksesoris', value: store.materials.accessories.length },
+    { label: 'Pipa', value: store.materials.pipes.length },
+    { label: 'Anyaman', value: store.materials.weaving.length },
+  ];
+
+  const kpiTile = (key, label, rawTarget, formattedValue, sub, iconSvg, sparkPoints, formatType = 'int') => `
     <div class="kpi-card">
       <div class="kpi-top">
         <div class="kpi-label">${label}</div>
         <div class="kpi-icon">${iconSvg}</div>
       </div>
-      <div class="kpi-value num">${value}</div>
+      <div class="kpi-main-row">
+        <div class="kpi-value num" data-kpi-count data-kpi-key="${esc(key)}" data-kpi-target="${Number(rawTarget) || 0}" data-kpi-format="${formatType}">${formattedValue}</div>
+        ${buildSparklineSvg(sparkPoints, key, formatType)}
+      </div>
       <div class="kpi-sub">${sub}</div>
     </div>
   `;
 
+  const totalMaterials = store.materials.accessories.length + store.materials.pipes.length + store.materials.weaving.length;
+  const openTasksCount = store.db.tasks.filter((t) => t.status !== 'done').length;
+
   const kpis = roleMeta.canSeePrices
     ? `
       <div class="kpi-grid">
-        ${kpiTile('Kartu Approved (Produksi)', approvedProjects.length, 'Snapshot HPP terkunci untuk Sales &amp; Produksi', ICONS.tasks)}
-        ${kpiTile('Menunggu Approval', waitingApproval.length, 'Siap cetak form pengajuan HPP', ICONS.audit)}
-        ${kpiTile('Proyek R&amp;D Pending', pendingProjects.length, 'Dalam proses workshop &amp; costing', ICONS.projects)}
-        ${kpiTile('Rata-rata HPP Approved', formatUSD(avgHppUsd), 'Berdasarkan kurs snapshot masing-masing kartu', ICONS.costing)}
+        ${kpiTile('approved', 'Kartu Approved (Produksi)', approvedProjects.length, approvedProjects.length, 'Snapshot HPP terkunci untuk Sales &amp; Produksi', ICONS.tasks, approvedSeries, 'int')}
+        ${kpiTile('waiting', 'Menunggu Approval', waitingApproval.length, waitingApproval.length, 'Siap cetak form pengajuan HPP', ICONS.audit, waitingSeries, 'int')}
+        ${kpiTile('pending', 'Proyek R&amp;D Pending', pendingProjects.length, pendingProjects.length, 'Dalam proses workshop &amp; costing', ICONS.projects, pendingSeries, 'int')}
+        ${kpiTile('avg_hpp', 'Rata-rata HPP Approved', avgHppUsd, formatUSD(avgHppUsd), 'Berdasarkan kurs snapshot masing-masing kartu', ICONS.costing, hppSeries, 'usd')}
       </div>
     `
     : `
       <div class="kpi-grid">
-        ${kpiTile('Proyek R&amp;D Aktif', pendingProjects.length, 'Dalam tahap desain, sampel &amp; revisi', ICONS.projects)}
-        ${kpiTile('Serah Terima Produksi', approvedProjects.length, 'Kartu spesifikasi workshop terkunci', ICONS.tasks)}
-        ${kpiTile('Tugas R&amp;D Terbuka', store.db.tasks.filter((t) => t.status !== 'done').length, 'Permintaan desain &amp; revisi sampel', ICONS.audit)}
-        ${kpiTile('Master Material CSV', store.materials.accessories.length + store.materials.pipes.length + store.materials.weaving.length, 'Item aktif di 3 file CSV terpisah', ICONS.materials)}
+        ${kpiTile('rnd_active', 'Proyek R&amp;D Aktif', pendingProjects.length, pendingProjects.length, 'Dalam tahap desain, sampel &amp; revisi', ICONS.projects, pendingSeries, 'int')}
+        ${kpiTile('rnd_approved', 'Serah Terima Produksi', approvedProjects.length, approvedProjects.length, 'Kartu spesifikasi workshop terkunci', ICONS.tasks, approvedSeries, 'int')}
+        ${kpiTile('rnd_tasks', 'Tugas R&amp;D Terbuka', openTasksCount, openTasksCount, 'Permintaan desain &amp; revisi sampel', ICONS.audit, openTasksSeries, 'int')}
+        ${kpiTile('rnd_materials', 'Master Material CSV', totalMaterials, totalMaterials, 'Item aktif di 3 file CSV terpisah', ICONS.materials, materialsSeries, 'int')}
       </div>
     `;
+
+  const heatmapHtml = buildActivityHeatmap(store);
 
   const renderCard = (p) => {
     const calc = calculateProjectCosting(p);
@@ -376,6 +600,8 @@ export function renderDashboard(state, store) {
 
     ${kpis}
 
+    ${heatmapHtml}
+
     <div class="bento-workspace ${singleLane ? 'single-lane' : ''}">
       <section class="bento-lane bento-lane-approved">
         <div class="bento-lane-head">
@@ -432,6 +658,11 @@ export function renderProjectsList(state, store) {
     return matchText && matchStage;
   });
 
+  const stageCounts = RND_STAGES.reduce((acc, s) => {
+    acc[s.stage] = store.db.projects.filter((p) => String(p.rndStage || 1) === String(s.stage)).length;
+    return acc;
+  }, {});
+
   return `
     <div class="card">
       <div class="card-header">
@@ -441,12 +672,21 @@ export function renderProjectsList(state, store) {
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <input type="search" class="input" style="width:220px;" placeholder="Cari SKU / Nama produk..." value="${esc(state.projectSearch || '')}" data-action="filter-projects-search" />
-          <select class="select" style="width:190px;" data-action="filter-projects-stage">
-            <option value="all" ${stageFilter === 'all' ? 'selected' : ''}>Semua Tahap (1–4)</option>
-            ${RND_STAGES.map((s) => `<option value="${s.stage}" ${String(stageFilter) === String(s.stage) ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}
-          </select>
           ${roleMeta.canEditBom ? `<button type="button" class="btn btn-primary" data-action="open-new-project">+ Proyek Baru</button>` : ''}
         </div>
+      </div>
+
+      <div class="filter-chip-bar" role="tablist" aria-label="Filter Tahap R&amp;D">
+        <button type="button" class="filter-chip ${stageFilter === 'all' ? 'active' : ''}" data-action="filter-projects-stage-chip" data-stage="all">
+          <span>Semua Tahap</span>
+          <span class="filter-chip-count num">${store.db.projects.length}</span>
+        </button>
+        ${RND_STAGES.map((s) => `
+          <button type="button" class="filter-chip ${String(stageFilter) === String(s.stage) ? 'active' : ''}" data-action="filter-projects-stage-chip" data-stage="${s.stage}">
+            <span>${esc(s.short)}</span>
+            <span class="filter-chip-count num">${stageCounts[s.stage] || 0}</span>
+          </button>
+        `).join('')}
       </div>
 
       <div class="table-wrap">
@@ -464,12 +704,12 @@ export function renderProjectsList(state, store) {
             </tr>
           </thead>
           <tbody>
-            ${list.map((p) => {
+            ${list.map((p, idx) => {
               const calc = calculateProjectCosting(p);
               const clampedStage = Math.min(4, Math.max(1, Number(p.rndStage) || 1));
               const st = RND_STAGES.find((s) => s.stage === clampedStage) || RND_STAGES[0];
               return `
-                <tr>
+                <tr class="filter-item-enter" style="--row-i:${Math.min(idx, 12)};">
                   <td><strong>${esc(p.sku)}</strong></td>
                   <td>${esc(p.productName)}</td>
                   <td>${esc(p.category)}</td>
@@ -1292,7 +1532,6 @@ export function renderProjectDetail(state, store) {
             </div>
 
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn" data-action="print-approval" data-id="${esc(project.id)}">${ICONS.printer} Cetak Form Approval</button>
               ${!isLocked && roleMeta.canApprove ? `
                 <button type="button" class="btn btn-emerald" data-action="approve-project" data-id="${esc(project.id)}">${ICONS.check} Approve &amp; Kunci Proyek</button>
               ` : ''}
@@ -1307,7 +1546,7 @@ export function renderProjectDetail(state, store) {
       <div class="card" style="margin-bottom:16px;">
         <div class="card-header">
           <div>
-            <h3 class="card-title">Ringkasan Finalisasi &amp; Serah Terima Produksi — ${esc(project.sku)}</h3>
+            <h3 class="card-title">Finalisasi Harga HPP — ${esc(project.sku)}</h3>
             <p class="card-subtitle">
               ${isLocked
                 ? `Resmi disetujui oleh <strong>${esc(project.approvedBy || 'Admin')}</strong>${project.approvedAt ? ` pada ${new Date(project.approvedAt).toLocaleString('id-ID')}` : ''}.`
@@ -1388,10 +1627,23 @@ export function renderProjectDetail(state, store) {
           </table>
         </div>
 
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-primary" data-action="export-jpeg" data-id="${esc(project.id)}">${ICONS.download} Download Kartu (.JPEG)</button>
-          <button type="button" class="btn" data-action="print-workshop" data-id="${esc(project.id)}">${ICONS.printer} Cetak Spec Workshop (.PDF)</button>
-          ${roleMeta.canSeePrices ? `<button type="button" class="btn" data-action="print-approval" data-id="${esc(project.id)}">${ICONS.printer} Cetak Form Approval</button>` : ''}
+        <div class="export-dropdown">
+          <button type="button" class="btn btn-primary export-dropdown-trigger" data-action="toggle-export-menu" aria-haspopup="menu" aria-expanded="false">
+            ${ICONS.download} Export &amp; Cetak <span class="export-caret" aria-hidden="true">&#9662;</span>
+          </button>
+          <div class="export-dropdown-menu" role="menu">
+            <button type="button" class="export-dropdown-item" role="menuitem" data-action="export-jpeg" data-id="${esc(project.id)}">
+              ${ICONS.download} <span>Download Kartu (.JPEG)</span>
+            </button>
+            <button type="button" class="export-dropdown-item" role="menuitem" data-action="print-workshop" data-id="${esc(project.id)}">
+              ${ICONS.printer} <span>Cetak Spec Workshop (.PDF)</span>
+            </button>
+            ${roleMeta.canSeePrices ? `
+              <button type="button" class="export-dropdown-item" role="menuitem" data-action="print-approval" data-id="${esc(project.id)}">
+                ${ICONS.printer} <span>Cetak Form Approval</span>
+              </button>
+            ` : ''}
+          </div>
         </div>
       </div>
     `;
@@ -2058,14 +2310,29 @@ export function renderAuditLogs(store, state = {}) {
           <span class="badge badge-slate">${rows.length} Ditampilkan</span>
         </div>
       </div>
+      <div class="filter-chip-bar" role="tablist" aria-label="Filter Cepat Aksi Audit">
+        <button type="button" class="filter-chip ${actionFilter === 'all' ? 'active' : ''}" data-action="filter-audit-action-chip" data-filter-action="all">
+          <span>Semua</span>
+          <span class="filter-chip-count num">${allLogs.length}</span>
+        </button>
+        ${actionTypes.slice(0, 6).map((a) => {
+          const cnt = allLogs.filter((l) => l.action === a).length;
+          return `
+            <button type="button" class="filter-chip ${actionFilter === a ? 'active' : ''}" data-action="filter-audit-action-chip" data-filter-action="${esc(a)}">
+              <span>${esc(a)}</span>
+              <span class="filter-chip-count num">${cnt}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
       <div class="table-wrap">
         <table class="data-table">
           <thead>
             <tr><th>Waktu</th><th>Pengguna</th><th>Peran</th><th>Aksi</th><th>Entitas</th><th>Detail</th></tr>
           </thead>
           <tbody>
-            ${rows.map((l) => `
-              <tr>
+            ${rows.map((l, idx) => `
+              <tr class="filter-item-enter" style="--row-i:${Math.min(idx, 12)};">
                 <td style="white-space:nowrap;">${new Date(l.createdAt).toLocaleString('id-ID')}</td>
                 <td><strong>${esc(l.actorName)}</strong></td>
                 <td><span class="badge badge-slate">${esc(l.actorRole)}</span></td>

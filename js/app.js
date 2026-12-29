@@ -4,7 +4,7 @@
 
 import { buildPrintableHtml, downloadProductCardJpeg } from './card-exporter.js';
 import { serializeAccessoriesCsv, serializePipesCsv, serializeWeavingCsv } from './csv-parser.js';
-import { snapshotRates, WEAVING_LABOR_TYPES, WEAVING_MOTIFS } from './hpp-engine.js';
+import { formatUSD, snapshotRates, WEAVING_LABOR_TYPES, WEAVING_MOTIFS } from './hpp-engine.js';
 import { getEffectiveRoleMeta, DataStore, ROLE_META } from './storage.js';
 import { SupabaseSync } from './supabase-sync.js';
 import {
@@ -23,12 +23,20 @@ import {
 
 const SESSION_KEY = 'bbi_cost_studio_session_v1';
 const THEME_KEY = 'bbi_ui_theme_v1';
+const SIDEBAR_RAIL_KEY = 'bbi_sidebar_collapsed_v1';
 
 const initialTheme = (() => {
   try {
     return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
   } catch {
     return 'dark';
+  }
+})();
+const initialSidebarCollapsed = (() => {
+  try {
+    return localStorage.getItem(SIDEBAR_RAIL_KEY) === '1';
+  } catch {
+    return false;
   }
 })();
 document.documentElement.dataset.theme = initialTheme;
@@ -62,6 +70,7 @@ const state = {
   mobileNavOpen: false,
   canInstallApp: false,
   theme: initialTheme,
+  sidebarCollapsed: initialSidebarCollapsed,
   loginRoleTab: 'admin',
 };
 
@@ -360,6 +369,60 @@ function render() {
   }
 
   app.innerHTML = renderAppShell(state, store, bodyHtml, getPageMeta(state.route));
+  runPostRenderEffects();
+}
+
+const prevKpiValues = new Map();
+let lastRenderedRoute = null;
+let lastKpiRouteAnimTime = 0;
+
+function animateKpiCounters() {
+  const els = document.querySelectorAll('[data-kpi-count]');
+  const nowTs = Date.now();
+  const routeChanged = lastRenderedRoute !== state.route || (nowTs - lastKpiRouteAnimTime < 800 && prevKpiValues.size === 0);
+  if (lastRenderedRoute !== state.route) {
+    lastKpiRouteAnimTime = nowTs;
+  }
+  lastRenderedRoute = state.route;
+  if (!els.length) return;
+
+  const formatVal = (val, fmt) => (fmt === 'usd' ? formatUSD(val) : String(Math.round(val)));
+
+  els.forEach((el) => {
+    const key = el.dataset.kpiKey || '';
+    const target = Number(el.dataset.kpiTarget) || 0;
+    const fmt = el.dataset.kpiFormat || 'int';
+    const startVal = routeChanged ? 0 : (prevKpiValues.has(key) ? prevKpiValues.get(key) : 0);
+    prevKpiValues.set(key, target);
+
+    if (Math.abs(target - startVal) < 0.001) {
+      el.textContent = formatVal(target, fmt);
+      return;
+    }
+
+    const duration = 680;
+    const startTime = performance.now();
+    el.classList.add('is-counting');
+
+    const step = (now) => {
+      if (!document.body.contains(el)) return;
+      const progress = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - progress, 4); // easeOutQuart
+      const current = startVal + (target - startVal) * eased;
+      el.textContent = formatVal(current, fmt);
+      if (progress < 1) {
+        requestAnimationFrame(step);
+      } else {
+        el.textContent = formatVal(target, fmt);
+        el.classList.remove('is-counting');
+      }
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+function runPostRenderEffects() {
+  animateKpiCounters();
 }
 
 function getActiveProject() {
@@ -991,6 +1054,42 @@ function bindEvents() {
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
       document.documentElement.dataset.theme = state.theme;
       try { localStorage.setItem(THEME_KEY, state.theme); } catch {}
+      render();
+      return;
+    }
+
+    if (action === 'toggle-sidebar-rail') {
+      state.sidebarCollapsed = !state.sidebarCollapsed;
+      try { localStorage.setItem(SIDEBAR_RAIL_KEY, state.sidebarCollapsed ? '1' : '0'); } catch {}
+      const shell = app.querySelector('.app-shell');
+      if (shell) {
+        shell.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
+        btn.setAttribute('aria-expanded', state.sidebarCollapsed ? 'false' : 'true');
+        const label = state.sidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar (Rail)';
+        btn.setAttribute('title', label);
+        btn.setAttribute('aria-label', label);
+      } else {
+        render();
+      }
+      return;
+    }
+
+    if (action === 'toggle-export-menu') {
+      const dd = btn.closest('.export-dropdown');
+      if (!dd) return;
+      const isOpen = dd.classList.toggle('open');
+      btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      return;
+    }
+
+    if (action === 'filter-projects-stage-chip') {
+      state.projectStageFilter = btn.dataset.stage || 'all';
+      render();
+      return;
+    }
+
+    if (action === 'filter-audit-action-chip') {
+      state.auditActionFilter = btn.dataset.filterAction || 'all';
       render();
       return;
     }
@@ -1832,7 +1931,103 @@ function bindEvents() {
     });
   });
 
+  // Sparkline & Activity Heatmap Interactive Tooltips
+  const showSparklinePoint = (sparkEl, clientX = null) => {
+    let pts = [];
+    try { pts = JSON.parse(sparkEl.dataset.sparklinePoints || '[]'); } catch { return; }
+    if (!pts.length) return;
+    const svg = sparkEl.querySelector('svg');
+    const tip = sparkEl.querySelector('.sparkline-tooltip');
+    const guide = sparkEl.querySelector('.sparkline-guide');
+    const dot = sparkEl.querySelector('.sparkline-active-dot');
+    if (!svg || !tip || !guide || !dot) return;
+
+    const rect = svg.getBoundingClientRect();
+    let closest = pts[pts.length - 1];
+    if (clientX !== null && rect.width > 0) {
+      const relX = ((clientX - rect.left) / rect.width) * 120;
+      let minDist = Infinity;
+      for (const p of pts) {
+        const d = Math.abs(p.x - relX);
+        if (d < minDist) {
+          minDist = d;
+          closest = p;
+        }
+      }
+    }
+
+    guide.setAttribute('x1', String(closest.x));
+    guide.setAttribute('x2', String(closest.x));
+    dot.setAttribute('cx', String(closest.x));
+    dot.setAttribute('cy', String(closest.y));
+
+    tip.innerHTML = `<strong>${esc(closest.display)}</strong><span>${esc(closest.label)}</span>`;
+    const pct = Math.min(86, Math.max(14, (closest.x / 120) * 100));
+    tip.style.left = `${pct}%`;
+    sparkEl.classList.add('is-hovering');
+  };
+
+  const showHeatmapTip = (cell) => {
+    const wrap = cell.closest('.heatmap-wrap');
+    const tip = wrap?.querySelector('.heatmap-tooltip');
+    if (!wrap || !tip) return;
+    const dateLabel = cell.dataset.date || '';
+    const count = Number(cell.dataset.count) || 0;
+    tip.innerHTML = `<strong>${count} aktivitas</strong><span>${esc(dateLabel)}</span>`;
+    const wrapRect = wrap.getBoundingClientRect();
+    const cellRect = cell.getBoundingClientRect();
+    const left = cellRect.left - wrapRect.left + cellRect.width / 2;
+    const top = cellRect.top - wrapRect.top;
+    tip.style.left = `${Math.max(48, Math.min(wrapRect.width - 48, left))}px`;
+    tip.style.top = `${Math.max(0, top)}px`;
+    tip.classList.add('visible');
+  };
+
+  app.addEventListener('mousemove', (e) => {
+    const sparkEl = e.target.closest('.kpi-sparkline');
+    if (sparkEl) {
+      showSparklinePoint(sparkEl, e.clientX);
+    }
+    const heatCell = e.target.closest('.heatmap-cell[data-date]');
+    if (heatCell) {
+      showHeatmapTip(heatCell);
+    }
+  });
+
+  app.addEventListener('mouseleave', (e) => {
+    if (e.target.classList?.contains('kpi-sparkline')) {
+      e.target.classList.remove('is-hovering');
+    }
+    if (e.target.classList?.contains('heatmap-grid')) {
+      const tip = e.target.closest('.heatmap-wrap')?.querySelector('.heatmap-tooltip');
+      if (tip) tip.classList.remove('visible');
+    }
+  }, true);
+
+  app.addEventListener('focusin', (e) => {
+    const sparkEl = e.target.closest('.kpi-sparkline');
+    if (sparkEl) showSparklinePoint(sparkEl, null);
+    const heatCell = e.target.closest('.heatmap-cell[data-date]');
+    if (heatCell) showHeatmapTip(heatCell);
+  });
+
+  app.addEventListener('focusout', (e) => {
+    const sparkEl = e.target.closest('.kpi-sparkline');
+    if (sparkEl) sparkEl.classList.remove('is-hovering');
+    const heatCell = e.target.closest('.heatmap-cell[data-date]');
+    if (heatCell) {
+      const tip = heatCell.closest('.heatmap-wrap')?.querySelector('.heatmap-tooltip');
+      if (tip) tip.classList.remove('visible');
+    }
+  });
+
   document.addEventListener('mousedown', async (e) => {
+    if (!e.target.closest('.export-dropdown')) {
+      document.querySelectorAll('.export-dropdown.open').forEach((dd) => {
+        dd.classList.remove('open');
+        dd.querySelector('.export-dropdown-trigger')?.setAttribute('aria-expanded', 'false');
+      });
+    }
     if (!activeCombo) return;
     const pickBtn = e.target.closest('[data-combo-pick]');
     if (pickBtn) {

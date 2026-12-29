@@ -171,27 +171,54 @@ export async function downloadProductCardJpeg(project, showPrices = false) {
 
   // Price Box ONLY when authorized (RBAC enforced!)
   if (showPrices) {
-    drawRoundedRect(ctx, 660, 728, 664, 152, 12, '#ecfdf5', '#10b981');
-    ctx.fillStyle = '#065f46';
-    ctx.font = '700 15px Inter, Arial, sans-serif';
-    ctx.fillText('RINGKASAN HPP PRODUKSI (COSTING / APPROVED)', 684, 760);
+    const boxY = 724;
+    const boxH = 154;
 
-    const cols = [
-      ['HPP Murni', formatIDR(calc.pureHpp)],
-      ['Beban Produksi', formatIDR(calc.overheadCost)],
-      ['Total HPP (IDR)', formatIDR(calc.totalHpp)],
-      ['Total HPP (USD)', `${formatUSD(calc.totalHppUsd)} (Kurs ${formatIDR(calc.exchangeRateUsd)})`],
-    ];
-    let py = 794;
-    for (const [label, val] of cols) {
-      ctx.fillStyle = '#047857';
-      ctx.font = '600 14px Inter, Arial, sans-serif';
-      ctx.fillText(label, 684, py);
-      ctx.fillStyle = '#0f1f1a';
-      ctx.font = '800 15px Inter, Arial, sans-serif';
-      ctx.fillText(val, 940, py);
-      py += 24;
-    }
+    // 1. Dark Navy Card: HPP Murni
+    drawRoundedRect(ctx, 660, boxY, 224, boxH, 12, '#0f172a', null);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '700 11px Inter, Arial, sans-serif';
+    ctx.fillText('HPP MURNI (BELUM BEBAN,', 678, boxY + 30);
+    ctx.fillText('PACKING & OVERHEAD)', 678, boxY + 46);
+    ctx.fillStyle = '#facc15';
+    ctx.font = '800 28px Inter, Arial, sans-serif';
+    ctx.fillText(formatIDR(calc.pureHpp), 678, boxY + 102);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '600 11px Inter, Arial, sans-serif';
+    ctx.fillText('Komponen Material & Jasa 1–6', 678, boxY + 132);
+
+    // 2. Warm Cream Card: Total HPP Produksi
+    drawRoundedRect(ctx, 896, boxY, 264, boxH, 12, '#fffbeb', '#f59e0b');
+    ctx.fillStyle = '#92400e';
+    ctx.font = '700 11px Inter, Arial, sans-serif';
+    ctx.fillText('TOTAL HPP PRODUKSI', 914, boxY + 30);
+    ctx.fillText(`(${calc.overheadTierLabel || 'Overhead'} + Packing)`, 914, boxY + 46);
+    ctx.fillStyle = '#b45309';
+    ctx.font = '800 28px Inter, Arial, sans-serif';
+    ctx.fillText(formatIDR(calc.totalHpp), 914, boxY + 102);
+    ctx.fillStyle = '#78350f';
+    ctx.font = '700 12px Inter, Arial, sans-serif';
+    ctx.fillText(`${formatUSD(calc.totalHppUsd)}  •  Kurs ${formatIDR(calc.exchangeRateUsd)}`, 914, boxY + 132);
+
+    // 3. Dashed Signature Box: Disetujui Oleh
+    ctx.save();
+    ctx.setLineDash([5, 4]);
+    drawRoundedRect(ctx, 1172, boxY, 152, boxH, 12, '#ffffff', '#94a3b8');
+    ctx.restore();
+    ctx.fillStyle = '#64748b';
+    ctx.font = '600 12px Inter, Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Disetujui Oleh,', 1248, boxY + 34);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(1196, boxY + 104);
+    ctx.lineTo(1300, boxY + 104);
+    ctx.stroke();
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '700 12px Inter, Arial, sans-serif';
+    ctx.fillText('Owner / Manajemen', 1248, boxY + 128);
+    ctx.textAlign = 'left';
   } else {
     drawRoundedRect(ctx, 660, 760, 664, 110, 12, '#eff6ff', '#3b82f6');
     ctx.fillStyle = '#1d4ed8';
