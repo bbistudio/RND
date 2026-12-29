@@ -136,16 +136,6 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
     <div class="app-shell ${state.mobileNavOpen ? 'nav-open' : ''} ${state.sidebarCollapsed ? 'sidebar-collapsed' : ''}" data-role="${esc(user.role)}">
       <div class="mobile-nav-backdrop" data-action="close-mobile-nav"></div>
       <aside class="sidebar">
-        <button
-          type="button"
-          class="sidebar-rail-toggle"
-          data-action="toggle-sidebar-rail"
-          aria-expanded="${state.sidebarCollapsed ? 'false' : 'true'}"
-          title="${state.sidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar (Rail)'}"
-          aria-label="${state.sidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar'}"
-        >
-          ${ICONS.railToggle}
-        </button>
         <div class="sidebar-header">
           <div class="sidebar-logo">
             <img src="./icons/bbi-logo.jpg" alt="Logo BBI BaleBali International" />

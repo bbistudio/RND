@@ -1,9 +1,9 @@
-const CACHE_NAME = 'bbi-cost-studio-v27';
+const CACHE_NAME = 'bbi-cost-studio-v28';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './css/styles.css?v=27',
+  './css/styles.css?v=28',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/bbi-logo.jpg',
