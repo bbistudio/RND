@@ -192,8 +192,18 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
 
       <div class="main-area">
         <header class="topbar">
-          <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+          <div class="topbar-left">
             <button type="button" class="mobile-menu-btn" data-action="toggle-mobile-nav" aria-label="Buka Menu">${ICONS.menu}</button>
+            <div class="topbar-brand">
+              <div class="topbar-logo">
+                <img src="./icons/bbi-logo.jpg" alt="Logo BBI BaleBali International" />
+              </div>
+              <div class="topbar-brand-text">
+                <div class="topbar-brand-title">BBI Cost Studio</div>
+                <div class="topbar-brand-sub">R&amp;D &amp; HPP System</div>
+              </div>
+            </div>
+            <span class="topbar-brand-divider" aria-hidden="true"></span>
             <div class="topbar-title">
               <h2>${state.route !== 'dashboard' ? `<span class="topbar-crumb">Dashboard /</span> ` : ''}${esc(pageMeta.title)}</h2>
               <p>${esc(pageMeta.subtitle)}</p>

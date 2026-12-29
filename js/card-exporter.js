@@ -174,18 +174,19 @@ export async function downloadProductCardJpeg(project, showPrices = false) {
     const boxY = 724;
     const boxH = 154;
 
-    // 1. Dark Navy Card: HPP Murni
-    drawRoundedRect(ctx, 660, boxY, 224, boxH, 12, '#0f172a', null);
-    ctx.fillStyle = '#cbd5e1';
+    // 1. Dark Navy Card with Gold Left Accent: HPP Murni
+    drawRoundedRect(ctx, 660, boxY, 224, boxH, 12, '#0b1320', '#1e293b');
+    drawRoundedRect(ctx, 660, boxY + 8, 6, boxH - 16, 3, '#f59e0b', null);
+    ctx.fillStyle = '#e2e8f0';
     ctx.font = '700 11px Inter, Arial, sans-serif';
-    ctx.fillText('HPP MURNI (BELUM BEBAN,', 678, boxY + 30);
-    ctx.fillText('PACKING & OVERHEAD)', 678, boxY + 46);
-    ctx.fillStyle = '#facc15';
+    ctx.fillText('HPP MURNI (BELUM BEBAN,', 680, boxY + 30);
+    ctx.fillText('PACKING & OVERHEAD)', 680, boxY + 46);
+    ctx.fillStyle = '#fbbf24';
     ctx.font = '800 28px Inter, Arial, sans-serif';
-    ctx.fillText(formatIDR(calc.pureHpp), 678, boxY + 102);
+    ctx.fillText(formatIDR(calc.pureHpp), 680, boxY + 102);
     ctx.fillStyle = '#94a3b8';
     ctx.font = '600 11px Inter, Arial, sans-serif';
-    ctx.fillText('Komponen Material & Jasa 1–6', 678, boxY + 132);
+    ctx.fillText('Komponen Material & Jasa 1–6', 680, boxY + 132);
 
     // 2. Warm Cream Card: Total HPP Produksi
     drawRoundedRect(ctx, 896, boxY, 264, boxH, 12, '#fffbeb', '#f59e0b');
