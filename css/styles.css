@@ -4335,12 +4335,15 @@ table.data-table th.num, table.data-table td.num {
     height: auto;
     max-height: calc(100vh - 96px);
     border-radius: 16px;
-    background: rgba(255, 255, 255, 0.88) !important;
+    background: rgba(255, 255, 255, 0.62) !important;
     color: var(--ink) !important;
-    border: 1px solid rgba(15, 118, 110, 0.16) !important;
-    box-shadow: 0 14px 36px rgba(15, 31, 26, 0.12);
-    backdrop-filter: blur(18px) saturate(140%) !important;
-    -webkit-backdrop-filter: blur(18px) saturate(140%) !important;
+    border: 1px solid rgba(255, 255, 255, 0.72) !important;
+    box-shadow:
+      0 16px 40px rgba(15, 31, 26, 0.14),
+      inset 0 1px 0 rgba(255, 255, 255, 0.85),
+      inset 0 0 0 1px rgba(15, 118, 110, 0.08);
+    backdrop-filter: blur(28px) saturate(180%) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
     z-index: 65;
     overflow: hidden;
     transition:
@@ -4349,10 +4352,15 @@ table.data-table th.num, table.data-table td.num {
   }
 
   :root[data-theme="dark"] .sidebar {
-    background: rgba(16, 28, 23, 0.90) !important;
-    color: #f4efe6 !important;
-    border: 1px solid rgba(210, 178, 140, 0.22) !important;
-    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
+    background: rgba(15, 23, 42, 0.56) !important;
+    color: #f8fafc !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    box-shadow:
+      0 20px 50px rgba(0, 0, 0, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      inset 0 0 24px rgba(255, 255, 255, 0.03) !important;
+    backdrop-filter: blur(28px) saturate(180%) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
   }
 
   .sidebar-header {
@@ -4936,11 +4944,11 @@ table.data-table th.num, table.data-table td.num {
   left: 0;
   bottom: calc(100% + 8px);
   min-width: 240px;
-  background: var(--surface);
+  background: #ffffff;
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 6px;
-  box-shadow: var(--shadow-lg);
+  box-shadow: 0 16px 38px rgba(15, 31, 26, 0.18);
   z-index: 50;
   display: flex;
   flex-direction: column;
@@ -5051,11 +5059,14 @@ table.data-table th.num, table.data-table td.num {
 }
 
 :root[data-theme="dark"] .sidebar {
-  background: rgba(13, 19, 33, 0.78) !important;
-  backdrop-filter: blur(24px) saturate(160%) !important;
-  -webkit-backdrop-filter: blur(24px) saturate(160%) !important;
-  border: 1px solid rgba(148, 163, 184, 0.14) !important;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+  background: rgba(15, 23, 42, 0.56) !important;
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 24px rgba(255, 255, 255, 0.03) !important;
 }
 
 :root[data-theme="dark"] .sidebar-user-top {
@@ -5179,6 +5190,7 @@ table.data-table th.num, table.data-table td.num {
 }
 
 :root[data-theme="dark"] .export-dropdown-menu {
-  background: rgba(15, 23, 42, 0.94);
-  border-color: rgba(148, 163, 184, 0.2);
+  background: #0f172a !important;
+  border-color: rgba(148, 163, 184, 0.28) !important;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6) !important;
 }
