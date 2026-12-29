@@ -5331,3 +5331,37 @@ table.data-table th.num, table.data-table td.num {
 .badge .icon-clock .ic-hand {
   animation: iconTick 6s linear infinite;
 }
+
+/* ==========================================================================
+   Tim R&D Sign-In: Scale / Drafting Paper Background
+   ========================================================================== */
+.login-shell[data-login-role="rnd"] {
+  background-color: #f6f4ee !important;
+  background-image:
+    linear-gradient(to right, rgba(29, 78, 216, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(29, 78, 216, 0.12) 1px, transparent 1px),
+    linear-gradient(to right, rgba(29, 78, 216, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(29, 78, 216, 0.05) 1px, transparent 1px) !important;
+  background-size: 100px 100px, 100px 100px, 20px 20px, 20px 20px !important;
+  background-position: -1px -1px !important;
+}
+
+.login-shell[data-login-role="rnd"]::before {
+  opacity: 0.08 !important;
+  filter: none !important;
+}
+
+:root[data-theme="dark"] .login-shell[data-login-role="rnd"] {
+  background-color: #0b1220 !important;
+  background-image:
+    linear-gradient(to right, rgba(96, 165, 250, 0.18) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(96, 165, 250, 0.18) 1px, transparent 1px),
+    linear-gradient(to right, rgba(96, 165, 250, 0.065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(96, 165, 250, 0.065) 1px, transparent 1px) !important;
+  background-size: 100px 100px, 100px 100px, 20px 20px, 20px 20px !important;
+  background-position: -1px -1px !important;
+}
+
+:root[data-theme="dark"] .login-shell[data-login-role="rnd"]::before {
+  opacity: 0.06 !important;
+}

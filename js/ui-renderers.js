@@ -65,7 +65,7 @@ export function renderLogin(state, serverAvailable) {
   const activeTab = LOGIN_ROLE_TABS.find((t) => t.id === activeTabId) || LOGIN_ROLE_TABS[0];
 
   return `
-    <div class="login-shell">
+    <div class="login-shell" data-login-role="${esc(activeTab.id)}">
       <div class="login-center">
         <div class="login-center-brand">
           <div class="login-logo-box">
