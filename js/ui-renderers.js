@@ -489,6 +489,7 @@ export function renderDashboard(state, store) {
 
   const heatmapHtml = buildActivityHeatmap(store);
 
+  const singleLane = user.role === 'sales_guest';
   const dashStage = state.dashboardStageFilter || 'all';
   const matchDashStage = (p) => dashStage === 'all' || String(p.rndStage || 1) === String(dashStage);
   const filteredApproved = approvedProjects.filter(matchDashStage);
@@ -602,8 +603,6 @@ export function renderDashboard(state, store) {
       </article>
     `;
   };
-
-  const singleLane = user.role === 'sales_guest';
 
   return `
     ${singleLane ? `
