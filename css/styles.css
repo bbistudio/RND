@@ -4328,13 +4328,21 @@ table.data-table th.num, table.data-table td.num {
 
   .sidebar {
     position: fixed;
-    left: 0;
-    top: 68px;
-    bottom: 0;
-    height: calc(100vh - 68px);
+    left: 14px;
+    top: calc(50% + 34px);
+    bottom: auto;
+    transform: translateY(-50%);
+    height: auto;
+    max-height: calc(100vh - 96px);
+    border-radius: 30px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 14px 36px rgba(9, 21, 18, 0.24);
     z-index: 65;
     overflow: hidden;
-    transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+    transition:
+      width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.24s ease;
   }
 
   .sidebar-header {
@@ -4342,21 +4350,24 @@ table.data-table th.num, table.data-table td.num {
   }
 
   .sidebar-nav {
-    padding: 12px 10px;
+    flex: 0 1 auto;
+    padding: 10px;
     gap: 6px;
     overflow-x: hidden;
+    overflow-y: auto;
   }
 
   .sidebar-footer {
-    padding: 10px;
-    gap: 8px;
+    padding: 8px 10px 10px;
+    gap: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
   }
 
-  /* Clean, proportional single-box nav buttons (no nested icon box) */
+  /* Clean, proportional single-box pill nav buttons */
   .sidebar .nav-btn {
     height: 40px;
     padding: 0 4px;
-    border-radius: 10px;
+    border-radius: 999px;
     gap: 10px;
     display: flex;
     align-items: center;
@@ -4366,7 +4377,7 @@ table.data-table th.num, table.data-table td.num {
   .sidebar .nav-btn-icon {
     width: 32px;
     height: 32px;
-    border-radius: 8px;
+    border-radius: 50%;
     background: transparent !important;
     border: none !important;
     display: grid;
@@ -4390,7 +4401,7 @@ table.data-table th.num, table.data-table td.num {
   .sidebar .sidebar-theme-btn {
     height: 40px;
     padding: 0 10px;
-    border-radius: 10px;
+    border-radius: 999px;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -4405,12 +4416,13 @@ table.data-table th.num, table.data-table td.num {
   .sidebar .user-pill {
     min-height: 40px;
     padding: 4px;
-    border-radius: 10px;
+    border-radius: 999px;
   }
 
   .sidebar .sidebar-logout-btn {
     width: 32px;
     height: 32px;
+    border-radius: 50%;
     padding: 0;
     display: grid;
     place-items: center;
@@ -4424,26 +4436,29 @@ table.data-table th.num, table.data-table td.num {
 
   .app-shell:not(.sidebar-collapsed) .sidebar {
     width: 248px;
+    border-radius: 24px;
   }
 
   .app-shell:not(.sidebar-collapsed) .main-area {
-    margin-left: 248px;
+    margin-left: 276px;
     min-width: 0;
   }
 
   .app-shell.sidebar-collapsed .sidebar {
     width: 60px;
+    border-radius: 999px;
   }
 
   .app-shell.sidebar-collapsed .main-area {
-    margin-left: 60px;
+    margin-left: 88px;
     min-width: 0;
   }
 
   .app-shell.sidebar-collapsed .sidebar:hover,
   .app-shell.sidebar-collapsed .sidebar:focus-within {
     width: 248px;
-    box-shadow: 14px 0 36px rgba(0, 0, 0, 0.28);
+    border-radius: 24px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.32);
   }
 
   .app-shell.sidebar-collapsed .sidebar:not(:hover):not(:focus-within) .nav-btn {

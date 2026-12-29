@@ -146,7 +146,6 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
           </div>
         </div>
         <nav class="sidebar-nav">
-          <div class="nav-section-label">Menu Utama</div>
           ${navItems.map((n) => `
             <button type="button" class="nav-btn ${state.route === n.id ? 'active' : ''}" data-action="nav" data-route="${n.id}" data-tooltip="${esc(n.label)}" title="${esc(n.label)}">
               <span class="nav-btn-icon">${n.icon}</span>
