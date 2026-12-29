@@ -5194,3 +5194,140 @@ table.data-table th.num, table.data-table td.num {
   border-color: rgba(148, 163, 184, 0.28) !important;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6) !important;
 }
+
+/* ==========================================================================
+   Animated Duotone App Icons (Hover, Active & KPI Micro-animations)
+   ========================================================================== */
+.anim-icon {
+  overflow: visible;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.anim-icon * {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+}
+
+@keyframes iconFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+
+@keyframes iconGearSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes iconPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
+}
+
+@keyframes iconTick {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes iconBounceDown {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(2.5px); }
+}
+
+/* Active sidebar item & KPI icons stay subtly alive */
+.nav-btn.active .anim-icon,
+.kpi-card:hover .kpi-icon .anim-icon {
+  animation: iconFloat 2.4s ease-in-out infinite;
+}
+
+.nav-btn.active .icon-settings .ic-gear {
+  animation: iconGearSpin 9s linear infinite;
+}
+
+.kpi-icon .anim-icon {
+  animation: iconFloat 3.6s ease-in-out infinite;
+}
+
+/* Hover micro-interactions on buttons & sidebar items */
+.nav-btn:hover .icon-dashboard .ic-t1,
+.nav-btn:hover .icon-dashboard .ic-t3 {
+  transform: scale(1.08);
+}
+
+.nav-btn:hover .icon-dashboard .ic-t2,
+.nav-btn:hover .icon-dashboard .ic-t4 {
+  transform: translate(1px, -1px);
+}
+
+.nav-btn:hover .icon-projects .ic-box,
+.kpi-card:hover .icon-projects .ic-box {
+  transform: translateY(-1.5px) scale(1.04);
+}
+
+.nav-btn:hover .icon-costing,
+.kpi-card:hover .icon-costing {
+  animation: iconPulse 0.9s ease-in-out infinite;
+}
+
+.nav-btn:hover .icon-materials .ic-l1,
+.kpi-card:hover .icon-materials .ic-l1 {
+  transform: translateY(-1.5px);
+}
+
+.nav-btn:hover .icon-materials .ic-l3,
+.kpi-card:hover .icon-materials .ic-l3 {
+  transform: translateY(1px);
+}
+
+.nav-btn:hover .icon-tasks .ic-check,
+.kpi-card:hover .icon-tasks .ic-check {
+  transform: scale(1.16);
+}
+
+.nav-btn:hover .icon-settings .ic-gear {
+  transform: rotate(90deg);
+}
+
+.nav-btn:hover .icon-audit .ic-line1,
+.kpi-card:hover .icon-audit .ic-line1 {
+  transform: translateX(1.5px);
+}
+
+.nav-btn:hover .icon-audit .ic-line2,
+.kpi-card:hover .icon-audit .ic-line2 {
+  transform: translateX(-1.5px);
+}
+
+.nav-btn:hover .icon-logout .ic-arrow {
+  transform: translateX(3px);
+}
+
+.nav-btn:hover .icon-sun .ic-rays {
+  transform: rotate(45deg);
+}
+
+.nav-btn:hover .icon-moon {
+  transform: rotate(-18deg) scale(1.08);
+}
+
+.btn:hover .icon-download .ic-dl-arrow,
+.export-dropdown-item:hover .icon-download .ic-dl-arrow {
+  animation: iconBounceDown 0.75s ease-in-out infinite;
+}
+
+.btn:hover .icon-printer .ic-paper,
+.export-dropdown-item:hover .icon-printer .ic-paper {
+  transform: translateY(1.8px);
+}
+
+.btn:hover .icon-plus {
+  transform: rotate(90deg);
+}
+
+.btn:hover .icon-edit .ic-pen {
+  transform: rotate(-12deg) translate(1px, -1px);
+}
+
+.badge .icon-clock .ic-hand {
+  animation: iconTick 6s linear infinite;
+}
