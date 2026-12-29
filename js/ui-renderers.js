@@ -234,12 +234,12 @@ export function renderAppShell(state, store, bodyHtml, pageMeta) {
 // ---------------------------------------------------------------------------
 // Dashboard View (Approved vs Pending + RBAC Isolation)
 // ---------------------------------------------------------------------------
-function buildSparklineSvg(points, uid, formatType = 'int') {
+function buildSparklineSvg(points, uid, formatType = 'int', variant = 'blue') {
   const pts = Array.isArray(points) && points.length ? points : [{ label: 'Hari Ini', value: 0 }];
-  const w = 120;
-  const h = 34;
-  const padX = 4;
-  const padY = 5;
+  const w = 220;
+  const h = 64;
+  const padX = 8;
+  const padY = 12;
   const values = pts.map((p) => Number(p.value) || 0);
   const minVal = Math.min(...values);
   const maxVal = Math.max(...values);
@@ -248,14 +248,20 @@ function buildSparklineSvg(points, uid, formatType = 'int') {
   const coords = pts.map((p, idx) => {
     const x = pts.length === 1 ? w / 2 : padX + (idx / (pts.length - 1)) * (w - padX * 2);
     const y = maxVal === minVal
-      ? h / 2
+      ? h * 0.55
       : h - padY - ((Number(p.value) - minVal) / range) * (h - padY * 2);
     return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), label: p.label, value: Number(p.value) || 0 };
   });
 
-  const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x},${c.y}`).join(' ');
+  const linePath = coords.reduce((acc, c, i) => {
+    if (i === 0) return `M${c.x},${c.y}`;
+    const prev = coords[i - 1];
+    const cx = ((prev.x + c.x) / 2).toFixed(1);
+    return `${acc} C${cx},${prev.y} ${cx},${c.y} ${c.x},${c.y}`;
+  }, '');
   const areaPath = `${linePath} L${coords[coords.length - 1].x},${h} L${coords[0].x},${h} Z`;
   const gradId = `sparkGrad-${uid}`;
+  const last = coords[coords.length - 1];
   const encodedPts = esc(JSON.stringify(coords.map((c) => ({
     x: c.x,
     y: c.y,
@@ -268,7 +274,7 @@ function buildSparklineSvg(points, uid, formatType = 'int') {
   }))));
 
   return `
-    <div class="kpi-sparkline-wrap">
+    <div class="kpi-sparkline-wrap kpi-variant-${esc(variant)}">
       <div class="kpi-sparkline" data-sparkline-points="${encodedPts}" tabindex="0" aria-label="Tren grafik KPI">
         <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
           <defs>
@@ -278,9 +284,10 @@ function buildSparklineSvg(points, uid, formatType = 'int') {
             </linearGradient>
           </defs>
           <path class="sparkline-area" d="${areaPath}" fill="url(#${gradId})" />
-          <path class="sparkline-line" d="${linePath}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-          <line class="sparkline-guide" x1="0" y1="0" x2="0" y2="${h}" />
-          <circle class="sparkline-active-dot" cx="${coords[coords.length - 1].x}" cy="${coords[coords.length - 1].y}" r="3.2" />
+          <path class="sparkline-line" d="${linePath}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+          <line class="sparkline-guide" x1="${last.x}" y1="${last.y}" x2="${last.x}" y2="${h}" />
+          <circle class="sparkline-halo-dot" cx="${last.x}" cy="${last.y}" r="7" />
+          <circle class="sparkline-active-dot" cx="${last.x}" cy="${last.y}" r="3.8" />
         </svg>
         <div class="sparkline-tooltip" role="tooltip" aria-hidden="true"></div>
       </div>
@@ -288,7 +295,8 @@ function buildSparklineSvg(points, uid, formatType = 'int') {
   `;
 }
 
-function buildActivityHeatmap(store) {
+function buildActivityHeatmap(store, state = {}) {
+  const activeTab = state.activityChartTab || 'all';
   const countsByDay = new Map();
   const addStamp = (ts) => {
     if (!ts) return;
@@ -298,20 +306,25 @@ function buildActivityHeatmap(store) {
     countsByDay.set(key, (countsByDay.get(key) || 0) + 1);
   };
 
-  (store.db.projects || []).forEach((p) => {
-    addStamp(p.createdAt);
-    addStamp(p.updatedAt);
-    addStamp(p.approvedAt);
-  });
-  (store.db.tasks || []).forEach((t) => addStamp(t.createdAt));
-  (store.db.auditLogs || []).forEach((l) => addStamp(l.createdAt));
+  if (activeTab === 'all' || activeTab === 'projects') {
+    (store.db.projects || []).forEach((p) => {
+      addStamp(p.createdAt);
+      addStamp(p.updatedAt);
+      addStamp(p.approvedAt);
+    });
+  }
+  if (activeTab === 'all' || activeTab === 'tasks') {
+    (store.db.tasks || []).forEach((t) => addStamp(t.createdAt));
+  }
+  if (activeTab === 'all') {
+    (store.db.auditLogs || []).forEach((l) => addStamp(l.createdAt));
+  }
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const daysCount = 14;
+  const daysCount = 10;
   const days = [];
   let totalActivities = 0;
-  let activeDays = 0;
   let maxCount = 1;
 
   for (let i = daysCount - 1; i >= 0; i--) {
@@ -319,39 +332,41 @@ function buildActivityHeatmap(store) {
     d.setDate(today.getDate() - i);
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const count = countsByDay.get(key) || 0;
-    if (count > 0) {
-      totalActivities += count;
-      activeDays += 1;
-    }
+    totalActivities += count;
     if (count > maxCount) maxCount = count;
     days.push({
       key,
       count,
       isToday: i === 0,
-      shortDay: d.toLocaleDateString('id-ID', { weekday: 'short' }),
       shortDate: d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }),
       dateLabel: d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
     });
   }
 
-  const todayCount = days[days.length - 1]?.count || 0;
+  // Pick default highlighted index (day with peak activity or today)
+  let defaultIdx = days.length - 1;
+  let peakVal = -1;
+  days.forEach((d, i) => {
+    if (d.count >= peakVal) {
+      peakVal = d.count;
+      defaultIdx = i;
+    }
+  });
 
-  // Build SVG smooth area + glowing line coordinates
-  const svgW = 700;
-  const svgH = 140;
-  const padX = 24;
-  const padTop = 18;
-  const padBottom = 8;
+  const svgW = 760;
+  const svgH = 165;
+  const padX = 28;
+  const padTop = 34;
+  const padBottom = 16;
   const usableH = svgH - padTop - padBottom;
 
   const pts = days.map((d, idx) => {
     const x = padX + (idx / Math.max(1, days.length - 1)) * (svgW - padX * 2);
     const ratio = maxCount > 0 ? d.count / maxCount : 0;
     const y = svgH - padBottom - ratio * usableH;
-    return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), ...d };
+    return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), idx, ...d };
   });
 
-  // Smooth cubic bezier path
   const linePath = pts.reduce((acc, p, i) => {
     if (i === 0) return `M${p.x},${p.y}`;
     const prev = pts[i - 1];
@@ -359,66 +374,63 @@ function buildActivityHeatmap(store) {
     return `${acc} C${cx},${prev.y} ${cx},${p.y} ${p.x},${p.y}`;
   }, '');
   const areaPath = `${linePath} L${pts[pts.length - 1].x},${svgH} L${pts[0].x},${svgH} Z`;
+  const activePt = pts[defaultIdx] || pts[pts.length - 1];
 
   return `
-    <section class="card activity-heatmap-card">
-      <div class="heatmap-header">
+    <section class="card activity-chart-card">
+      <div class="activity-card-ambient" aria-hidden="true"></div>
+      <div class="activity-card-top">
         <div>
-          <h3 class="card-title">Grafik Aktivitas R&amp;D &amp; Costing</h3>
-          <p class="card-subtitle">Tren aktivitas proyek, tugas, dan audit log dalam 14 hari terakhir.</p>
+          <div class="activity-seg-tabs" role="tablist" aria-label="Filter Grafik Aktivitas">
+            <button type="button" class="activity-seg-btn ${activeTab === 'all' ? 'active' : ''}" data-action="set-activity-tab" data-tab="all">Semua</button>
+            <button type="button" class="activity-seg-btn ${activeTab === 'projects' ? 'active' : ''}" data-action="set-activity-tab" data-tab="projects">Proyek</button>
+            <button type="button" class="activity-seg-btn ${activeTab === 'tasks' ? 'active' : ''}" data-action="set-activity-tab" data-tab="tasks">Tugas</button>
+          </div>
+          <h3 class="activity-card-heading">Aktivitas R&amp;D &amp; Costing</h3>
+          <p class="activity-card-sub">Pantau pergerakan proyek, tugas &amp; log 10 hari terakhir</p>
         </div>
-        <div class="heatmap-stats">
-          <span class="heatmap-stat-pill num"><strong>${totalActivities}</strong> Aktivitas</span>
-          <span class="heatmap-stat-pill num"><strong>${activeDays}</strong> Hari Aktif</span>
-          <span class="heatmap-stat-pill num">Hari ini: <strong>${todayCount}</strong></span>
+        <div class="activity-total-box">
+          <div class="activity-total-num num" data-kpi-count data-kpi-key="activity_total_${esc(activeTab)}" data-kpi-target="${totalActivities}" data-kpi-format="int">${totalActivities}</div>
+          <div class="activity-total-label">Total Aktivitas</div>
         </div>
       </div>
 
-      <div class="heatmap-wrap activity-chart-wrap">
-        <div class="activity-chart-stage">
-          <div class="activity-chart-gridlines" aria-hidden="true">
-            <span></span><span></span><span></span><span></span>
-          </div>
+      <div class="activity-curve-wrap" data-activity-points="${esc(JSON.stringify(pts.map((p) => ({ x: p.x, y: p.y, count: p.count, shortDate: p.shortDate, dateLabel: p.dateLabel, idx: p.idx }))))}">
+        <svg class="activity-curve-svg" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="activitySpectrumStroke" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#f97316" />
+              <stop offset="38%" stop-color="#ef4444" />
+              <stop offset="70%" stop-color="#d946ef" />
+              <stop offset="100%" stop-color="#3b82f6" />
+            </linearGradient>
+            <linearGradient id="activitySpectrumFill" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#f97316" stop-opacity="0.16" />
+              <stop offset="40%" stop-color="#ec4899" stop-opacity="0.18" />
+              <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.18" />
+            </linearGradient>
+          </defs>
+          <path class="activity-chart-area" d="${areaPath}" fill="url(#activitySpectrumFill)" />
+          <path class="activity-chart-line" d="${linePath}" fill="none" stroke="url(#activitySpectrumStroke)" stroke-width="3.2" stroke-linecap="round" />
+          <line class="activity-drop-line" x1="${activePt.x}" y1="${activePt.y}" x2="${activePt.x}" y2="${svgH}" />
+          <circle class="activity-node-ring" cx="${activePt.x}" cy="${activePt.y}" r="8" />
+          <circle class="activity-node-dot" cx="${activePt.x}" cy="${activePt.y}" r="4.5" />
+        </svg>
 
-          <svg class="activity-chart-svg" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="activityAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="currentColor" stop-opacity="0.34" />
-                <stop offset="100%" stop-color="currentColor" stop-opacity="0.0" />
-              </linearGradient>
-            </defs>
-            <path class="activity-chart-area" d="${areaPath}" fill="url(#activityAreaGrad)" />
-            <path class="activity-chart-line" d="${linePath}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
-          </svg>
-
-          <div class="activity-chart-bars" style="grid-template-columns: repeat(${daysCount}, minmax(0, 1fr));">
-            ${days.map((d, idx) => {
-              const pct = maxCount > 0 ? Math.max(6, Math.round((d.count / maxCount) * 100)) : 6;
-              return `
-                <button
-                  type="button"
-                  class="activity-bar-col heatmap-cell ${d.isToday ? 'is-today' : ''}"
-                  data-date="${esc(d.dateLabel)}"
-                  data-count="${d.count}"
-                  style="--bar-i:${idx}; --bar-h:${d.count > 0 ? pct : 4}%;"
-                  aria-label="${esc(d.dateLabel)}: ${d.count} aktivitas"
-                >
-                  <span class="activity-bar-track">
-                    <span class="activity-bar-fill ${d.count === 0 ? 'is-zero' : ''}"></span>
-                  </span>
-                  <span class="activity-bar-dot ${d.count === 0 ? 'is-zero' : ''}"></span>
-                  <span class="activity-bar-label">${esc(d.shortDate)}</span>
-                </button>
-              `;
-            }).join('')}
-          </div>
+        <div class="activity-pill-tip" style="left:${((activePt.x / svgW) * 100).toFixed(2)}%; top:${Math.max(6, ((activePt.y / svgH) * 100) - 24).toFixed(2)}%;">
+          <strong class="num">${activePt.count}</strong>
         </div>
-        <div class="heatmap-tooltip" role="tooltip" aria-hidden="true"></div>
-      </div>
 
-      <div class="heatmap-footer">
-        <span class="heatmap-hint">Arahkan kursor ke batang grafik untuk detail harian</span>
-        <span class="heatmap-hint num">Puncak 14 hari: <strong>${maxCount}</strong> aktivitas/hari</span>
+        <div class="activity-x-axis" style="grid-template-columns: repeat(${daysCount}, minmax(0, 1fr));">
+          ${pts.map((p) => `
+            <button
+              type="button"
+              class="activity-x-btn ${p.idx === defaultIdx ? 'active' : ''}"
+              data-activity-idx="${p.idx}"
+              title="${esc(p.dateLabel)}: ${p.count} aktivitas"
+            >${esc(p.shortDate)}</button>
+          `).join('')}
+        </div>
       </div>
     </section>
   `;
@@ -472,18 +484,22 @@ export function renderDashboard(state, store) {
     { label: 'Anyaman', value: store.materials.weaving.length },
   ];
 
-  const kpiTile = (key, label, rawTarget, formattedValue, sub, iconSvg, sparkPoints, formatType = 'int') => `
-    <div class="kpi-card">
-      <div class="kpi-top">
-        <div class="kpi-label">${label}</div>
-        <div class="kpi-icon">${iconSvg}</div>
+  const kpiTile = (key, label, rawTarget, formattedValue, sub, sparkPoints, formatType = 'int', variant = 'blue', openTarget = '') => `
+    <button type="button" class="kpi-card kpi-card-v2 kpi-variant-${esc(variant)}" data-action="kpi-open" data-kpi-target-view="${esc(openTarget)}">
+      <div class="kpi-v2-head">
+        <span class="kpi-label">${label}</span>
+        <span class="kpi-v2-pill">Live</span>
       </div>
-      <div class="kpi-main-row">
-        <div class="kpi-value num" data-kpi-count data-kpi-key="${esc(key)}" data-kpi-target="${Number(rawTarget) || 0}" data-kpi-format="${formatType}">${formattedValue}</div>
-        ${buildSparklineSvg(sparkPoints, key, formatType)}
+      <div class="kpi-v2-num-row">
+        <span class="kpi-value num" data-kpi-count data-kpi-key="${esc(key)}" data-kpi-target="${Number(rawTarget) || 0}" data-kpi-format="${formatType}">${formattedValue}</span>
+        <span class="kpi-v2-trend" aria-hidden="true">&#8599;</span>
       </div>
-      <div class="kpi-sub">${sub}</div>
-    </div>
+      ${buildSparklineSvg(sparkPoints, key, formatType, variant)}
+      <div class="kpi-v2-foot">
+        <span class="kpi-sub">${sub}</span>
+        <span class="kpi-v2-go" aria-hidden="true">&#8594;</span>
+      </div>
+    </button>
   `;
 
   const totalMaterials = store.materials.accessories.length + store.materials.pipes.length + store.materials.weaving.length;
@@ -492,22 +508,22 @@ export function renderDashboard(state, store) {
   const kpis = roleMeta.canSeePrices
     ? `
       <div class="kpi-grid">
-        ${kpiTile('approved', 'Kartu Approved (Produksi)', approvedProjects.length, approvedProjects.length, 'Snapshot HPP terkunci untuk Sales &amp; Produksi', ICONS.tasks, approvedSeries, 'int')}
-        ${kpiTile('waiting', 'Menunggu Approval', waitingApproval.length, waitingApproval.length, 'Siap cetak form pengajuan HPP', ICONS.audit, waitingSeries, 'int')}
-        ${kpiTile('pending', 'Proyek R&amp;D Pending', pendingProjects.length, pendingProjects.length, 'Dalam proses workshop &amp; costing', ICONS.projects, pendingSeries, 'int')}
-        ${kpiTile('avg_hpp', 'Rata-rata HPP Approved', avgHppUsd, formatUSD(avgHppUsd), 'Berdasarkan kurs snapshot masing-masing kartu', ICONS.costing, hppSeries, 'usd')}
+        ${kpiTile('approved', 'Kartu Approved (Produksi)', approvedProjects.length, approvedProjects.length, 'Snapshot HPP terkunci untuk Sales &amp; Produksi', approvedSeries, 'int', 'emerald', 'projects')}
+        ${kpiTile('waiting', 'Menunggu Approval', waitingApproval.length, waitingApproval.length, 'Siap cetak form pengajuan HPP', waitingSeries, 'int', 'orange', 'projects')}
+        ${kpiTile('pending', 'Proyek R&amp;D Pending', pendingProjects.length, pendingProjects.length, 'Dalam proses workshop &amp; costing', pendingSeries, 'int', 'purple', 'projects')}
+        ${kpiTile('avg_hpp', 'Rata-rata HPP Approved', avgHppUsd, formatUSD(avgHppUsd), 'Berdasarkan kurs snapshot masing-masing kartu', hppSeries, 'usd', 'blue', 'costing')}
       </div>
     `
     : `
       <div class="kpi-grid">
-        ${kpiTile('rnd_active', 'Proyek R&amp;D Aktif', pendingProjects.length, pendingProjects.length, 'Dalam tahap desain, sampel &amp; revisi', ICONS.projects, pendingSeries, 'int')}
-        ${kpiTile('rnd_approved', 'Serah Terima Produksi', approvedProjects.length, approvedProjects.length, 'Kartu spesifikasi workshop terkunci', ICONS.tasks, approvedSeries, 'int')}
-        ${kpiTile('rnd_tasks', 'Tugas R&amp;D Terbuka', openTasksCount, openTasksCount, 'Permintaan desain &amp; revisi sampel', ICONS.audit, openTasksSeries, 'int')}
-        ${kpiTile('rnd_materials', 'Master Material CSV', totalMaterials, totalMaterials, 'Item aktif di 3 file CSV terpisah', ICONS.materials, materialsSeries, 'int')}
+        ${kpiTile('rnd_active', 'Proyek R&amp;D Aktif', pendingProjects.length, pendingProjects.length, 'Dalam tahap desain, sampel &amp; revisi', pendingSeries, 'int', 'purple', 'rnd_active')}
+        ${kpiTile('rnd_approved', 'Serah Terima Produksi', approvedProjects.length, approvedProjects.length, 'Kartu spesifikasi workshop terkunci', approvedSeries, 'int', 'blue', 'rnd_approved')}
+        ${kpiTile('rnd_tasks', 'Tugas R&amp;D Terbuka', openTasksCount, openTasksCount, 'Permintaan desain &amp; revisi sampel', openTasksSeries, 'int', 'orange', 'rnd_tasks')}
+        ${kpiTile('rnd_materials', 'Master Material CSV', totalMaterials, totalMaterials, 'Item aktif di 3 file CSV terpisah', materialsSeries, 'int', 'emerald', 'rnd_materials')}
       </div>
     `;
 
-  const heatmapHtml = buildActivityHeatmap(store);
+  const heatmapHtml = buildActivityHeatmap(store, state);
 
   const singleLane = user.role === 'sales_guest';
   const dashStage = state.dashboardStageFilter || 'all';

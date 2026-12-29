@@ -61,6 +61,7 @@ const state = {
   projectSearch: '',
   projectStageFilter: 'all',
   dashboardStageFilter: 'all',
+  activityChartTab: 'all',
   materialTab: 'accessories',
   materialSearch: '',
   auditSearch: '',
@@ -1090,6 +1091,96 @@ function bindEvents() {
       return;
     }
 
+    if (action === 'set-activity-tab') {
+      state.activityChartTab = btn.dataset.tab || 'all';
+      render();
+      return;
+    }
+
+    if (action === 'kpi-open') {
+      const target = btn.dataset.kpiTargetView || '';
+      if (target === 'costing' && (state.currentUser?.role === 'admin' || state.currentUser?.role === 'costing')) {
+        state.route = 'costing';
+        render();
+        return;
+      }
+      if (target === 'projects' || target === 'rnd_active' || target === 'rnd_approved') {
+        if (state.currentUser?.role === 'sales_guest') {
+          document.querySelector('.bento-lane-approved')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        state.route = 'projects';
+        state.projectStageFilter = 'all';
+        render();
+        return;
+      }
+      if (target === 'rnd_tasks') {
+        if (state.currentUser?.role === 'admin') {
+          state.route = 'tasks';
+          render();
+          return;
+        }
+        const openTasks = (store.db.tasks || []).filter((t) => t.status !== 'done');
+        openModal(
+          `Tugas R&D Terbuka (${openTasks.length})`,
+          openTasks.length
+            ? `
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Judul Tugas</th><th>Prioritas</th><th>Status</th><th>Keterangan</th></tr></thead>
+                  <tbody>
+                    ${openTasks.map((t) => `
+                      <tr>
+                        <td><strong>${esc(t.title || '-')}</strong></td>
+                        <td><span class="badge badge-amber">${esc(t.priority || 'normal')}</span></td>
+                        <td><span class="badge badge-blue">${esc(t.status || 'open')}</span></td>
+                        <td>${esc(t.description || '-')}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            `
+            : `<p style="color:var(--muted);margin:0;">Tidak ada tugas R&amp;D yang terbuka saat ini.</p>`,
+          `<button type="button" class="btn btn-primary" data-action="close-modal">Tutup</button>`
+        );
+        return;
+      }
+      if (target === 'rnd_materials') {
+        if (state.currentUser?.role === 'admin') {
+          state.route = 'materials';
+          render();
+          return;
+        }
+        const acc = store.materials.accessories || [];
+        const pipes = store.materials.pipes || [];
+        const weave = store.materials.weaving || [];
+        openModal(
+          `Master Material CSV (Mode R&D — Tanpa Harga)`,
+          `
+            <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px;">
+              <div class="bento-cell"><small>Aksesoris</small><strong class="num">${acc.length} item</strong></div>
+              <div class="bento-cell"><small>Pipa Alu/Iron/SS</small><strong class="num">${pipes.length} item</strong></div>
+              <div class="bento-cell"><small>Synthetic / Rope</small><strong class="num">${weave.length} item</strong></div>
+            </div>
+            <div class="table-wrap" style="max-height:360px;overflow:auto;">
+              <table class="data-table">
+                <thead><tr><th>Kategori</th><th>Kode</th><th>Nama / Spesifikasi</th><th>Satuan</th></tr></thead>
+                <tbody>
+                  ${pipes.slice(0, 25).map((m) => `<tr><td>Pipa</td><td><code>${esc(m.code || '-')}</code></td><td>${esc(m.name || m.description || '-')}</td><td>Batang (600cm)</td></tr>`).join('')}
+                  ${weave.slice(0, 25).map((m) => `<tr><td>Anyaman</td><td><code>${esc(m.code || '-')}</code></td><td>${esc(m.name || '-')}</td><td>Kg</td></tr>`).join('')}
+                  ${acc.slice(0, 25).map((m) => `<tr><td>Aksesoris</td><td><code>${esc(m.code || '-')}</code></td><td>${esc(m.name || m.description || '-')}</td><td>${esc(m.unit || 'Pcs')}</td></tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          `,
+          `<button type="button" class="btn btn-primary" data-action="close-modal">Tutup</button>`
+        );
+        return;
+      }
+      return;
+    }
+
     if (action === 'filter-dashboard-stage-chip') {
       state.dashboardStageFilter = btn.dataset.stage || 'all';
       render();
@@ -1959,7 +2050,7 @@ function bindEvents() {
     const rect = svg.getBoundingClientRect();
     let closest = pts[pts.length - 1];
     if (clientX !== null && rect.width > 0) {
-      const relX = ((clientX - rect.left) / rect.width) * 120;
+      const relX = ((clientX - rect.left) / rect.width) * 220;
       let minDist = Infinity;
       for (const p of pts) {
         const d = Math.abs(p.x - relX);
@@ -1972,13 +2063,51 @@ function bindEvents() {
 
     guide.setAttribute('x1', String(closest.x));
     guide.setAttribute('x2', String(closest.x));
+    guide.setAttribute('y1', String(closest.y));
     dot.setAttribute('cx', String(closest.x));
     dot.setAttribute('cy', String(closest.y));
+    const halo = sparkEl.querySelector('.sparkline-halo-dot');
+    if (halo) {
+      halo.setAttribute('cx', String(closest.x));
+      halo.setAttribute('cy', String(closest.y));
+    }
 
     tip.innerHTML = `<strong>${esc(closest.display)}</strong><span>${esc(closest.label)}</span>`;
-    const pct = Math.min(86, Math.max(14, (closest.x / 120) * 100));
+    const pct = Math.min(86, Math.max(14, (closest.x / 220) * 100));
     tip.style.left = `${pct}%`;
     sparkEl.classList.add('is-hovering');
+  };
+
+  const updateActivityPoint = (wrap, idx) => {
+    let pts = [];
+    try { pts = JSON.parse(wrap.dataset.activityPoints || '[]'); } catch { return; }
+    const pt = pts.find((p) => p.idx === idx);
+    if (!pt) return;
+    const drop = wrap.querySelector('.activity-drop-line');
+    const ring = wrap.querySelector('.activity-node-ring');
+    const dot = wrap.querySelector('.activity-node-dot');
+    const pill = wrap.querySelector('.activity-pill-tip');
+    if (drop) {
+      drop.setAttribute('x1', String(pt.x));
+      drop.setAttribute('x2', String(pt.x));
+      drop.setAttribute('y1', String(pt.y));
+    }
+    if (ring) {
+      ring.setAttribute('cx', String(pt.x));
+      ring.setAttribute('cy', String(pt.y));
+    }
+    if (dot) {
+      dot.setAttribute('cx', String(pt.x));
+      dot.setAttribute('cy', String(pt.y));
+    }
+    if (pill) {
+      pill.style.left = `${((pt.x / 760) * 100).toFixed(2)}%`;
+      pill.style.top = `${Math.max(6, ((pt.y / 165) * 100) - 24).toFixed(2)}%`;
+      pill.innerHTML = `<strong class="num">${pt.count}</strong>`;
+    }
+    wrap.querySelectorAll('.activity-x-btn').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.activityIdx) === idx);
+    });
   };
 
   const showHeatmapTip = (cell) => {
@@ -2002,9 +2131,10 @@ function bindEvents() {
     if (sparkEl) {
       showSparklinePoint(sparkEl, e.clientX);
     }
-    const heatCell = e.target.closest('.heatmap-cell[data-date]');
-    if (heatCell) {
-      showHeatmapTip(heatCell);
+    const actBtn = e.target.closest('.activity-x-btn[data-activity-idx]');
+    if (actBtn) {
+      const wrap = actBtn.closest('.activity-curve-wrap');
+      if (wrap) updateActivityPoint(wrap, Number(actBtn.dataset.activityIdx));
     }
   });
 

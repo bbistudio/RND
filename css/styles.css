@@ -5567,3 +5567,346 @@ table.data-table th.num, table.data-table td.num {
 :root[data-theme="dark"] .login-shell[data-login-role="rnd"]::before {
   opacity: 0.06 !important;
 }
+
+/* Tim R&D Logged-In Workspace: Scale / Drafting Paper Background */
+.app-shell[data-role="rnd"] .main-area {
+  background-color: #f6f4ee !important;
+  background-image:
+    linear-gradient(to right, rgba(29, 78, 216, 0.10) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(29, 78, 216, 0.10) 1px, transparent 1px),
+    linear-gradient(to right, rgba(29, 78, 216, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(29, 78, 216, 0.045) 1px, transparent 1px) !important;
+  background-size: 100px 100px, 100px 100px, 20px 20px, 20px 20px !important;
+  background-position: -1px -1px !important;
+}
+
+:root[data-theme="dark"] .app-shell[data-role="rnd"] .main-area {
+  background-color: #09111f !important;
+  background-image:
+    linear-gradient(to right, rgba(96, 165, 250, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(96, 165, 250, 0.16) 1px, transparent 1px),
+    linear-gradient(to right, rgba(96, 165, 250, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(96, 165, 250, 0.055) 1px, transparent 1px) !important;
+  background-size: 100px 100px, 100px 100px, 20px 20px, 20px 20px !important;
+  background-position: -1px -1px !important;
+}
+
+/* ==========================================================================
+   KPI Cards v2 (Screenshot 2: Glowing Curve + Circular Action Button)
+   ========================================================================== */
+.kpi-card-v2 {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 18px 16px;
+}
+
+.kpi-v2-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.kpi-v2-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.kpi-v2-num-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.kpi-card-v2 .kpi-value {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+.kpi-v2-trend {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  margin-top: 2px;
+}
+
+.kpi-card-v2 .kpi-sparkline-wrap {
+  width: 100%;
+  margin: 2px 0;
+}
+
+.kpi-card-v2 .kpi-sparkline {
+  width: 100%;
+  height: 58px;
+}
+
+.sparkline-halo-dot {
+  fill: currentColor;
+  opacity: 0.22;
+  transition: opacity 0.15s ease;
+}
+
+.kpi-card-v2 .sparkline-active-dot {
+  opacity: 1;
+}
+
+.kpi-card-v2 .sparkline-guide {
+  opacity: 0.45;
+}
+
+.kpi-v2-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  margin-top: auto;
+}
+
+.kpi-card-v2 .kpi-sub {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.kpi-v2-go {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+}
+
+.kpi-card-v2:hover .kpi-v2-go {
+  transform: translateX(2px) scale(1.08);
+}
+
+.kpi-variant-purple { --kpi-color: #a855f7; }
+.kpi-variant-blue { --kpi-color: #3b82f6; }
+.kpi-variant-orange { --kpi-color: #f97316; }
+.kpi-variant-emerald { --kpi-color: #10b981; }
+
+.kpi-card-v2 .kpi-sparkline,
+.kpi-card-v2 .kpi-v2-trend {
+  color: var(--kpi-color, var(--accent));
+}
+
+.kpi-variant-purple .kpi-v2-go { background: linear-gradient(135deg, #c084fc, #9333ea); box-shadow: 0 6px 16px rgba(147, 51, 234, 0.38); }
+.kpi-variant-blue .kpi-v2-go { background: linear-gradient(135deg, #60a5fa, #2563eb); box-shadow: 0 6px 16px rgba(37, 99, 235, 0.38); }
+.kpi-variant-orange .kpi-v2-go { background: linear-gradient(135deg, #fb923c, #ea580c); box-shadow: 0 6px 16px rgba(234, 88, 12, 0.38); }
+.kpi-variant-emerald .kpi-v2-go { background: linear-gradient(135deg, #34d399, #059669); box-shadow: 0 6px 16px rgba(5, 150, 105, 0.38); }
+
+:root[data-theme="dark"] .kpi-card-v2 .kpi-value {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] .kpi-v2-pill {
+  background: rgba(30, 41, 59, 0.7);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+/* ==========================================================================
+   Activity Chart Card (Screenshot 1: Spectrum Curve + Floating Pill Tip)
+   ========================================================================== */
+.activity-chart-card {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 20px;
+  padding: 20px 22px 16px;
+}
+
+.activity-card-ambient {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(at 18% 85%, rgba(249, 115, 22, 0.14) 0px, transparent 48%),
+    radial-gradient(at 56% 78%, rgba(217, 70, 239, 0.13) 0px, transparent 46%),
+    radial-gradient(at 88% 82%, rgba(59, 130, 246, 0.16) 0px, transparent 46%);
+}
+
+.activity-card-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.activity-seg-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.06);
+  margin-bottom: 12px;
+}
+
+:root[data-theme="dark"] .activity-seg-tabs {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.activity-seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 5px 14px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.activity-seg-btn.active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1);
+}
+
+:root[data-theme="dark"] .activity-seg-btn.active {
+  background: #2563eb;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.4);
+}
+
+.activity-card-heading {
+  font-size: 18px;
+  font-weight: 800;
+  margin: 0 0 2px;
+}
+
+.activity-card-sub {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.activity-total-box {
+  text-align: right;
+}
+
+.activity-total-num {
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+.activity-total-label {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.activity-curve-wrap {
+  position: relative;
+  z-index: 2;
+  min-width: 0;
+  padding-top: 10px;
+}
+
+.activity-curve-svg {
+  width: 100%;
+  height: 155px;
+  display: block;
+  overflow: visible;
+}
+
+.activity-drop-line {
+  stroke: var(--ink);
+  stroke-width: 1.6;
+  opacity: 0.72;
+  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.activity-node-ring {
+  fill: #ec4899;
+  opacity: 0.22;
+  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.activity-node-dot {
+  fill: #ec4899;
+  stroke: #ffffff;
+  stroke-width: 2;
+  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.activity-pill-tip {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  background: #0f172a;
+  color: #ffffff;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+  transition: left 0.2s cubic-bezier(0.22, 1, 0.36, 1), top 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-theme="dark"] .activity-pill-tip {
+  background: #2563eb;
+  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.45);
+}
+
+.activity-x-axis {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.activity-x-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 5px 4px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.activity-x-btn:hover {
+  color: var(--ink);
+}
+
+.activity-x-btn.active {
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+}
+
+:root[data-theme="dark"] .activity-x-btn.active {
+  background: rgba(59, 130, 246, 0.24);
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.4);
+}
