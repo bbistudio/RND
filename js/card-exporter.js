@@ -39,20 +39,97 @@ function drawRoundedRect(ctx, x, y, w, h, r, fill, stroke) {
 
 export async function downloadProductCardJpeg(project, showPrices = false) {
   const calc = calculateProjectCosting(project);
+  const isDark = document.documentElement?.dataset?.theme === 'dark';
+  const pal = isDark
+    ? {
+        bg: '#070b14',
+        headerBg: '#0b1120',
+        brandAccent: '#60a5fa',
+        cardBg: '#0f172a',
+        cardBorder: '#1e293b',
+        photoBg: '#0b1120',
+        photoBorder: '#334155',
+        title: '#f8fafc',
+        body: '#cbd5e1',
+        muted: '#94a3b8',
+        divider: '#1e293b',
+        pureBg: '#111827',
+        pureBorder: '#334155',
+        pureAccent: '#3b82f6',
+        pureLabel: '#cbd5e1',
+        pureVal: '#60a5fa',
+        totalBg: '#172554',
+        totalBorder: '#3b82f6',
+        totalLabel: '#93c5fd',
+        totalVal: '#ffffff',
+        totalSub: '#bfdbfe',
+        sigBg: '#0b1120',
+        sigBorder: '#475569',
+        sigText: '#e2e8f0',
+        rndBg: '#172554',
+        rndBorder: '#3b82f6',
+        rndTitle: '#93c5fd',
+        rndSub: '#cbd5e1',
+      }
+    : {
+        bg: '#f1f5f3',
+        headerBg: '#0c1a16',
+        brandAccent: '#14b8a6',
+        cardBg: '#ffffff',
+        cardBorder: '#dbe6e0',
+        photoBg: '#f8faf9',
+        photoBorder: '#cbd5e1',
+        title: '#0f1f1a',
+        body: '#334155',
+        muted: '#64748b',
+        divider: '#eef2f0',
+        pureBg: '#0f1f1a',
+        pureBorder: '#1e3a31',
+        pureAccent: '#14b8a6',
+        pureLabel: '#cbd5e1',
+        pureVal: '#5eead4',
+        totalBg: '#ecfdf5',
+        totalBorder: '#0f766e',
+        totalLabel: '#065f46',
+        totalVal: '#0f766e',
+        totalSub: '#047857',
+        sigBg: '#ffffff',
+        sigBorder: '#94a3b8',
+        sigText: '#0f1f1a',
+        rndBg: '#eff6ff',
+        rndBorder: '#3b82f6',
+        rndTitle: '#1d4ed8',
+        rndSub: '#475569',
+      };
+
   const canvas = document.createElement('canvas');
   canvas.width = 1400;
   canvas.height = 980;
   const ctx = canvas.getContext('2d');
 
   // Background
-  ctx.fillStyle = '#f3f6f4';
+  ctx.fillStyle = pal.bg;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
+  if (isDark) {
+    const g1 = ctx.createRadialGradient(180, 140, 20, 180, 140, 560);
+    g1.addColorStop(0, 'rgba(37, 99, 235, 0.22)');
+    g1.addColorStop(1, 'rgba(7, 11, 20, 0)');
+    ctx.fillStyle = g1;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const g2 = ctx.createRadialGradient(1280, 580, 20, 1280, 580, 520);
+    g2.addColorStop(0, 'rgba(234, 88, 12, 0.18)');
+    g2.addColorStop(1, 'rgba(7, 11, 20, 0)');
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
   // Header Banner
-  ctx.fillStyle = '#0c1a16';
+  ctx.fillStyle = pal.headerBg;
   ctx.fillRect(0, 0, canvas.width, 118);
 
-  ctx.fillStyle = '#14b8a6';
+  ctx.fillStyle = pal.brandAccent;
   ctx.font = '700 18px Inter, Arial, sans-serif';
   ctx.fillText('BBI COST STUDIO R&D  •  KARTU PRODUK & SPESIFIKASI', 44, 42);
 
@@ -75,8 +152,8 @@ export async function downloadProductCardJpeg(project, showPrices = false) {
   ctx.textAlign = 'left';
 
   // Left Card: Photos (Reference & Re-design)
-  drawRoundedRect(ctx, 44, 148, 560, 780, 16, '#ffffff', '#dce8e3');
-  ctx.fillStyle = '#0f1f1a';
+  drawRoundedRect(ctx, 44, 148, 560, 780, 16, pal.cardBg, pal.cardBorder);
+  ctx.fillStyle = pal.title;
   ctx.font = '700 18px Inter, Arial, sans-serif';
   ctx.fillText('REFERENSI & HASIL RE-DESIGN', 72, 190);
 
@@ -86,20 +163,20 @@ export async function downloadProductCardJpeg(project, showPrices = false) {
   ]);
 
   const drawPhotoBox = (img, x, y, w, h, label) => {
-    drawRoundedRect(ctx, x, y, w, h, 12, '#f8faf9', '#cbd5e1');
+    drawRoundedRect(ctx, x, y, w, h, 12, pal.photoBg, pal.photoBorder);
     if (img) {
       const ratio = Math.min(w / img.width, h / img.height);
       const dw = img.width * ratio;
       const dh = img.height * ratio;
       ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
     } else {
-      ctx.fillStyle = '#94a3b8';
+      ctx.fillStyle = pal.muted;
       ctx.font = '600 15px Inter, Arial, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(`Belum ada foto ${label}`, x + w / 2, y + h / 2);
       ctx.textAlign = 'left';
     }
-    ctx.fillStyle = '#475569';
+    ctx.fillStyle = pal.muted;
     ctx.font = '700 13px Inter, Arial, sans-serif';
     ctx.fillText(label.toUpperCase(), x, y - 10);
   };
@@ -108,8 +185,8 @@ export async function downloadProductCardJpeg(project, showPrices = false) {
   drawPhotoBox(redImg, 72, 586, 504, 300, 'Foto Re-Design');
 
   // Right Card: Technical Specs & Optional Pricing
-  drawRoundedRect(ctx, 628, 148, 728, 780, 16, '#ffffff', '#dce8e3');
-  ctx.fillStyle = '#0f1f1a';
+  drawRoundedRect(ctx, 628, 148, 728, 780, 16, pal.cardBg, pal.cardBorder);
+  ctx.fillStyle = pal.title;
   ctx.font = '700 18px Inter, Arial, sans-serif';
   ctx.fillText('DATA TEKNIS & MATERIAL UTAMA', 660, 190);
 
@@ -125,13 +202,13 @@ export async function downloadProductCardJpeg(project, showPrices = false) {
 
   let y = 232;
   for (const [k, v] of metaRows) {
-    ctx.fillStyle = '#64748b';
+    ctx.fillStyle = pal.muted;
     ctx.font = '600 14px Inter, Arial, sans-serif';
     ctx.fillText(k, 660, y);
-    ctx.fillStyle = '#0f1f1a';
+    ctx.fillStyle = pal.title;
     ctx.font = '700 15px Inter, Arial, sans-serif';
     ctx.fillText(String(v).slice(0, 62), 850, y);
-    ctx.strokeStyle = '#eef2f0';
+    ctx.strokeStyle = pal.divider;
     ctx.beginPath();
     ctx.moveTo(660, y + 12);
     ctx.lineTo(1324, y + 12);
@@ -141,7 +218,7 @@ export async function downloadProductCardJpeg(project, showPrices = false) {
 
   // BOM Highlight List
   y += 14;
-  ctx.fillStyle = '#0f1f1a';
+  ctx.fillStyle = pal.title;
   ctx.font = '700 16px Inter, Arial, sans-serif';
   ctx.fillText('RINGKASAN BILL OF MATERIALS (BOM)', 660, y);
   y += 26;
@@ -162,7 +239,7 @@ export async function downloadProductCardJpeg(project, showPrices = false) {
     lines.push(`  (+ ${calc.components[4].items.length - 4} item aksesoris lainnya)`);
   }
 
-  ctx.fillStyle = '#334155';
+  ctx.fillStyle = pal.body;
   ctx.font = '500 13px Inter, Arial, sans-serif';
   for (const ln of lines.slice(0, 8)) {
     ctx.fillText(ln.slice(0, 88), 660, y);
@@ -174,58 +251,58 @@ export async function downloadProductCardJpeg(project, showPrices = false) {
     const boxY = 724;
     const boxH = 154;
 
-    // 1. Dark Navy Card with Gold Left Accent: HPP Murni
-    drawRoundedRect(ctx, 660, boxY, 224, boxH, 12, '#0b1320', '#1e293b');
-    drawRoundedRect(ctx, 660, boxY + 8, 6, boxH - 16, 3, '#f59e0b', null);
-    ctx.fillStyle = '#e2e8f0';
+    // 1. HPP Murni Card (matches app UI theme)
+    drawRoundedRect(ctx, 660, boxY, 224, boxH, 12, pal.pureBg, pal.pureBorder);
+    drawRoundedRect(ctx, 660, boxY + 8, 6, boxH - 16, 3, pal.pureAccent, null);
+    ctx.fillStyle = pal.pureLabel;
     ctx.font = '700 11px Inter, Arial, sans-serif';
     ctx.fillText('HPP MURNI (BELUM BEBAN,', 680, boxY + 30);
     ctx.fillText('PACKING & OVERHEAD)', 680, boxY + 46);
-    ctx.fillStyle = '#fbbf24';
+    ctx.fillStyle = pal.pureVal;
     ctx.font = '800 28px Inter, Arial, sans-serif';
     ctx.fillText(formatIDR(calc.pureHpp), 680, boxY + 102);
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = pal.muted;
     ctx.font = '600 11px Inter, Arial, sans-serif';
     ctx.fillText('Komponen Material & Jasa 1–6', 680, boxY + 132);
 
-    // 2. Warm Cream Card: Total HPP Produksi
-    drawRoundedRect(ctx, 896, boxY, 264, boxH, 12, '#fffbeb', '#f59e0b');
-    ctx.fillStyle = '#92400e';
+    // 2. Total HPP Produksi Card (matches app UI theme)
+    drawRoundedRect(ctx, 896, boxY, 264, boxH, 12, pal.totalBg, pal.totalBorder);
+    ctx.fillStyle = pal.totalLabel;
     ctx.font = '700 11px Inter, Arial, sans-serif';
     ctx.fillText('TOTAL HPP PRODUKSI', 914, boxY + 30);
     ctx.fillText(`(${calc.overheadTierLabel || 'Overhead'} + Packing)`, 914, boxY + 46);
-    ctx.fillStyle = '#b45309';
+    ctx.fillStyle = pal.totalVal;
     ctx.font = '800 28px Inter, Arial, sans-serif';
     ctx.fillText(formatIDR(calc.totalHpp), 914, boxY + 102);
-    ctx.fillStyle = '#78350f';
+    ctx.fillStyle = pal.totalSub;
     ctx.font = '700 12px Inter, Arial, sans-serif';
     ctx.fillText(`${formatUSD(calc.totalHppUsd)}  •  Kurs ${formatIDR(calc.exchangeRateUsd)}`, 914, boxY + 132);
 
     // 3. Dashed Signature Box: Disetujui Oleh
     ctx.save();
     ctx.setLineDash([5, 4]);
-    drawRoundedRect(ctx, 1172, boxY, 152, boxH, 12, '#ffffff', '#94a3b8');
+    drawRoundedRect(ctx, 1172, boxY, 152, boxH, 12, pal.sigBg, pal.sigBorder);
     ctx.restore();
-    ctx.fillStyle = '#64748b';
+    ctx.fillStyle = pal.muted;
     ctx.font = '600 12px Inter, Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('Disetujui Oleh,', 1248, boxY + 34);
-    ctx.strokeStyle = '#94a3b8';
+    ctx.strokeStyle = pal.sigBorder;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(1196, boxY + 104);
     ctx.lineTo(1300, boxY + 104);
     ctx.stroke();
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = pal.sigText;
     ctx.font = '700 12px Inter, Arial, sans-serif';
     ctx.fillText('Owner / Manajemen', 1248, boxY + 128);
     ctx.textAlign = 'left';
   } else {
-    drawRoundedRect(ctx, 660, 760, 664, 110, 12, '#eff6ff', '#3b82f6');
-    ctx.fillStyle = '#1d4ed8';
+    drawRoundedRect(ctx, 660, 760, 664, 110, 12, pal.rndBg, pal.rndBorder);
+    ctx.fillStyle = pal.rndTitle;
     ctx.font = '700 16px Inter, Arial, sans-serif';
     ctx.fillText('MODE R&D & WORKSHOP (TANPA NOMINAL HARGA)', 684, 804);
-    ctx.fillStyle = '#475569';
+    ctx.fillStyle = pal.rndSub;
     ctx.font = '500 13px Inter, Arial, sans-serif';
     ctx.fillText('Dokumen ini hanya memuat spesifikasi teknis & kebutuhan material sesuai RBAC BBI.', 684, 834);
   }
