@@ -4335,12 +4335,12 @@ table.data-table th.num, table.data-table td.num {
     height: auto;
     max-height: calc(100vh - 96px);
     border-radius: 16px;
-    background: #f4f5f7 !important;
-    color: #18181b !important;
-    border: 1px solid rgba(24, 24, 27, 0.08) !important;
-    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14);
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
+    background: rgba(255, 255, 255, 0.88) !important;
+    color: var(--ink) !important;
+    border: 1px solid rgba(15, 118, 110, 0.16) !important;
+    box-shadow: 0 14px 36px rgba(15, 31, 26, 0.12);
+    backdrop-filter: blur(18px) saturate(140%) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(140%) !important;
     z-index: 65;
     overflow: hidden;
     transition:
@@ -4349,9 +4349,9 @@ table.data-table th.num, table.data-table td.num {
   }
 
   :root[data-theme="dark"] .sidebar {
-    background: #16171a !important;
-    color: #e4e4e7 !important;
-    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    background: rgba(16, 28, 23, 0.90) !important;
+    color: #f4efe6 !important;
+    border: 1px solid rgba(210, 178, 140, 0.22) !important;
     box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
   }
 
@@ -4364,20 +4364,20 @@ table.data-table th.num, table.data-table td.num {
     align-items: center;
     gap: 10px;
     padding: 12px 10px 10px;
-    border-bottom: 1px solid rgba(24, 24, 27, 0.08);
+    border-bottom: 1px solid rgba(15, 118, 110, 0.12);
     flex-shrink: 0;
   }
 
   :root[data-theme="dark"] .sidebar-user-top {
-    border-bottom-color: rgba(255, 255, 255, 0.08);
+    border-bottom-color: rgba(210, 178, 140, 0.16);
   }
 
   .sidebar-avatar-icon {
-    color: #52525b;
+    color: var(--accent);
   }
 
   :root[data-theme="dark"] .sidebar-avatar-icon {
-    color: #a1a1aa;
+    color: #d2b28c;
   }
 
   .sidebar-user-meta {
@@ -4391,7 +4391,7 @@ table.data-table th.num, table.data-table td.num {
     font-size: 13px;
     font-weight: 700;
     line-height: 1.2;
-    color: #18181b;
+    color: var(--ink);
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -4399,18 +4399,18 @@ table.data-table th.num, table.data-table td.num {
   .sidebar-user-handle {
     font-size: 11px;
     font-weight: 500;
-    color: #71717a;
+    color: var(--muted);
     line-height: 1.2;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   :root[data-theme="dark"] .sidebar-user-name {
-    color: #f4f4f5;
+    color: #faf7f2;
   }
 
   :root[data-theme="dark"] .sidebar-user-handle {
-    color: #a1a1aa;
+    color: #a7b8b0;
   }
 
   .sidebar-nav {
@@ -4424,53 +4424,54 @@ table.data-table th.num, table.data-table td.num {
   .sidebar-footer {
     padding: 8px;
     gap: 4px;
-    border-top: 1px solid rgba(24, 24, 27, 0.08) !important;
+    border-top: 1px solid rgba(15, 118, 110, 0.12) !important;
   }
 
   :root[data-theme="dark"] .sidebar-footer {
-    border-top-color: rgba(255, 255, 255, 0.08) !important;
+    border-top-color: rgba(210, 178, 140, 0.16) !important;
   }
 
-  /* Clean monochrome active card like reference */
+  /* Match BBI Cost Studio theme palette */
   .sidebar .nav-btn {
     height: 40px;
     padding: 0 5px;
     border-radius: 10px;
-    border: none !important;
+    border: 1px solid transparent !important;
     box-shadow: none !important;
     gap: 10px;
     display: flex;
     align-items: center;
     background: transparent;
-    color: #27272a;
+    color: var(--ink-secondary);
     font-size: 13.5px;
     font-weight: 600;
-    transition: background 0.16s ease, color 0.16s ease;
+    transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
   }
 
   :root[data-theme="dark"] .sidebar .nav-btn {
-    color: #d4d4d8;
+    color: #cbd5d0;
   }
 
   .sidebar .nav-btn:hover {
-    background: rgba(24, 24, 27, 0.06);
-    color: #18181b;
+    background: var(--accent-soft);
+    color: var(--accent);
   }
 
   :root[data-theme="dark"] .sidebar .nav-btn:hover {
-    background: rgba(255, 255, 255, 0.07);
-    color: #ffffff;
+    background: rgba(210, 178, 140, 0.12);
+    color: #faf7f2;
   }
 
   .sidebar .nav-btn.active {
-    background: #18181b !important;
+    background: var(--accent) !important;
     color: #ffffff !important;
-    box-shadow: 0 4px 12px rgba(24, 24, 27, 0.18) !important;
+    box-shadow: 0 4px 14px rgba(15, 118, 110, 0.28) !important;
   }
 
   :root[data-theme="dark"] .sidebar .nav-btn.active {
-    background: #f4f4f5 !important;
-    color: #18181b !important;
+    background: linear-gradient(135deg, #46694a 0%, #345238 100%) !important;
+    border-color: rgba(210, 178, 140, 0.45) !important;
+    color: #faf7f2 !important;
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35) !important;
   }
 
@@ -4499,59 +4500,59 @@ table.data-table th.num, table.data-table td.num {
   }
 
   .sidebar .nav-count {
-    background: rgba(24, 24, 27, 0.08);
+    background: rgba(15, 118, 110, 0.12);
     color: inherit;
   }
 
   .sidebar .nav-btn.active .nav-count {
-    background: rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.22);
   }
 
   :root[data-theme="dark"] .sidebar .nav-count {
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(210, 178, 140, 0.16);
   }
 
   :root[data-theme="dark"] .sidebar .nav-btn.active .nav-count {
-    background: rgba(24, 24, 27, 0.14);
+    background: rgba(255, 255, 255, 0.18);
   }
 
   .sidebar .sidebar-theme-btn {
     background: transparent !important;
-    border: none !important;
-    color: #27272a !important;
+    border: 1px solid transparent !important;
+    color: var(--ink-secondary) !important;
     justify-content: flex-start;
   }
 
   .sidebar .sidebar-theme-btn:hover {
-    background: rgba(24, 24, 27, 0.06) !important;
-    color: #18181b !important;
+    background: var(--accent-soft) !important;
+    color: var(--accent) !important;
   }
 
   :root[data-theme="dark"] .sidebar .sidebar-theme-btn {
-    color: #d4d4d8 !important;
+    color: #d8d1c5 !important;
   }
 
   :root[data-theme="dark"] .sidebar .sidebar-theme-btn:hover {
-    background: rgba(255, 255, 255, 0.07) !important;
-    color: #ffffff !important;
+    background: rgba(210, 178, 140, 0.14) !important;
+    color: #faf7f2 !important;
   }
 
   .sidebar .sidebar-logout-item {
-    color: #dc2626 !important;
+    color: var(--red) !important;
   }
 
   .sidebar .sidebar-logout-item:hover {
-    background: rgba(220, 38, 38, 0.08) !important;
+    background: var(--red-soft) !important;
     color: #b91c1c !important;
   }
 
   :root[data-theme="dark"] .sidebar .sidebar-logout-item {
-    color: #ef4444 !important;
+    color: #f87171 !important;
   }
 
   :root[data-theme="dark"] .sidebar .sidebar-logout-item:hover {
-    background: rgba(239, 68, 68, 0.12) !important;
-    color: #f87171 !important;
+    background: rgba(239, 68, 68, 0.14) !important;
+    color: #fca5a5 !important;
   }
 
   .app-shell:not(.sidebar-collapsed) .sidebar {
