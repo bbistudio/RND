@@ -1503,7 +1503,8 @@ export function renderProjectDetail(state, store) {
   const renderStage4 = () => {
     const maxComp = Math.max(1, ...Object.values(calc.components).map((c) => c.total));
     return `
-      ${roleMeta.canSeePrices ? renderBomKpiGrid(calc, project, true) : ''}
+      ${roleMeta.canSeePrices ? `
+        ${renderBomKpiGrid(calc, project, true)}
 
         <div class="grid-2" style="margin-bottom:16px;">
           <div class="card">
